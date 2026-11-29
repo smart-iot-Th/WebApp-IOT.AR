@@ -1,83 +1,45 @@
 /**
- * Smart Farm IoT Storage & State Manager
+ * Smart Power IoT (PZEM-004T) Storage & State Manager
  */
 
 const STORAGE_KEYS = {
-  THEME: 'smartfarm_theme',
-  DEVICES: 'smartfarm_devices',
-  CONTROL_MODE: 'smartfarm_control_mode',
-  SENSOR_TARGETS: 'smartfarm_targets',
+  THEME: 'smartpower_theme',
+  DEVICES: 'smartpower_relays',
+  RELAY_NAMES: 'smartpower_relay_names',
+  CONTROL_MODE: 'smartpower_control_mode',
+  SENSOR_TARGETS: 'smartpower_targets',
   NOTIFS: 'smartfarm_notifs'
 };
 
 const DEFAULT_DEVICES = {
-  fogger: true,   // ระบบพ่นหมอก
-  fan: true,      // พัดลมระบายอากาศ
-  light: false,   // ไฟส่องสว่าง
-  curtain: true   // ม่านเปิดลมระบาย
+  relay1: false,
+  relay2: false,
+  relay3: false,
+  relay4: false
+};
+
+const DEFAULT_RELAY_NAMES = {
+  relay1: 'อุปกรณ์ช่องที่ 1',
+  relay2: 'อุปกรณ์ช่องที่ 2',
+  relay3: 'อุปกรณ์ช่องที่ 3',
+  relay4: 'อุปกรณ์ช่องที่ 4'
 };
 
 const DEFAULT_TARGETS = {
-  tempMin: 24,
-  tempMax: 28,
-  humidMin: 80,
-  humidMax: 90,
-  co2Max: 1000,
-  luxMin: 200,
-  luxMax: 1000
+  voltageMin: 200,
+  voltageMax: 245,
+  currentMax: 10.0,
+  powerMax: 2200,
+  energyMax: 100.0,
+  freqMin: 49.0,
+  freqMax: 51.0,
+  pfMin: 0.70,
+  tariffRate: 4.20
 };
-
-const DEFAULT_NOTIFS = [
-  {
-    id: 'n-1',
-    type: 'warning',
-    category: 'warning',
-    title: 'อุณหภูมิสูงเกินกำหนด',
-    time: 'วันนี้ 14:25',
-    detail: 'อุณหภูมิ 31.2 °C (เกณฑ์: 24 - 28 °C)',
-    read: false
-  },
-  {
-    id: 'n-2',
-    type: 'info',
-    category: 'warning',
-    title: 'ความชื้นต่ำกว่ากำหนด',
-    time: 'วันนี้ 10:18',
-    detail: 'ความชื้น 58 % (เกณฑ์: 80 - 90 %)',
-    read: false
-  },
-  {
-    id: 'n-3',
-    type: 'success',
-    category: 'system',
-    title: 'ระบบพ่นหมอกทำงาน',
-    time: 'วันนี้ 09:30',
-    detail: 'เริ่มพ่นหมอกอัตโนมัติตามตารางเวลา',
-    read: true
-  },
-  {
-    id: 'n-4',
-    type: 'neutral',
-    category: 'system',
-    title: 'พัดลมระบายอากาศหยุดทำงาน',
-    time: 'วันนี้ 08:12',
-    detail: 'รอบการทำงานเสร็จสิ้น สถานะปกติ',
-    read: true
-  },
-  {
-    id: 'n-5',
-    type: 'light',
-    category: 'message',
-    title: 'ไฟ LED ส่องสว่างเปิด',
-    time: 'เมื่อวาน 18:00',
-    detail: 'ทำงานตามเวลาที่ตั้งไว้',
-    read: true
-  }
-];
 
 const FarmStorage = {
   getTheme() {
-    return localStorage.getItem(STORAGE_KEYS.THEME) || 'light';
+    return localStorage.getItem(STORAGE_KEYS.THEME) || 'dark';
   },
 
   setTheme(theme) {
@@ -99,78 +61,52 @@ const FarmStorage = {
       localStorage.setItem(STORAGE_KEYS.DEVICES, JSON.stringify(DEFAULT_DEVICES));
       return { ...DEFAULT_DEVICES };
     }
-    return JSON.parse(data);
+    try {
+      return { ...DEFAULT_DEVICES, ...JSON.parse(data) };
+    } catch (_) {
+      return { ...DEFAULT_DEVICES };
+    }
   },
 
   setDevice(name, state) {
     const devices = this.getDevices();
-    devices[name] = state;
+    devices[name] = Boolean(state);
     localStorage.setItem(STORAGE_KEYS.DEVICES, JSON.stringify(devices));
     return devices;
   },
 
+  getRelayNames() {
+    const data = localStorage.getItem(STORAGE_KEYS.RELAY_NAMES);
+    if (!data) return { ...DEFAULT_RELAY_NAMES };
+    try {
+      return { ...DEFAULT_RELAY_NAMES, ...JSON.parse(data) };
+    } catch (_) {
+      return { ...DEFAULT_RELAY_NAMES };
+    }
+  },
+
+  setRelayNames(names) {
+    const merged = { ...this.getRelayNames(), ...names };
+    localStorage.setItem(STORAGE_KEYS.RELAY_NAMES, JSON.stringify(merged));
+    return merged;
+  },
+
   getTargets() {
     const data = localStorage.getItem(STORAGE_KEYS.SENSOR_TARGETS);
-    if (!data) return DEFAULT_TARGETS;
-    return JSON.parse(data);
-  },
-
-  getNotifs() {
-    const data = localStorage.getItem(STORAGE_KEYS.NOTIFS);
-    if (!data) {
-      localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(DEFAULT_NOTIFS));
-      return DEFAULT_NOTIFS;
+    if (!data) return { ...DEFAULT_TARGETS };
+    try {
+      return { ...DEFAULT_TARGETS, ...JSON.parse(data) };
+    } catch (_) {
+      return { ...DEFAULT_TARGETS };
     }
-    return JSON.parse(data);
   },
 
-  saveNotifs(notifs) {
-    localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(notifs));
-    return notifs;
-  },
-
-  addNotif(item) {
-    const notifs = this.getNotifs();
-    const newNotif = {
-      id: 'n-' + Date.now(),
-      read: false,
-      ...item
-    };
-    notifs.unshift(newNotif);
-    // Keep max 50 recent records
-    if (notifs.length > 50) notifs.pop();
-    this.saveNotifs(notifs);
-    return newNotif;
-  },
-
-  deleteNotif(id) {
-    let notifs = this.getNotifs();
-    notifs = notifs.filter(n => n.id !== id);
-    this.saveNotifs(notifs);
-    return notifs;
-  },
-
-  markAllNotifsRead() {
-    const notifs = this.getNotifs().map(n => ({ ...n, read: true }));
-    this.saveNotifs(notifs);
-    return notifs;
-  },
-
-  markNotifRead(id) {
-    const notifs = this.getNotifs().map(n => n.id === id ? { ...n, read: true } : n);
-    this.saveNotifs(notifs);
-    return notifs;
-  },
-
-  clearAllNotifs() {
-    this.saveNotifs([]);
-    return [];
-  },
-
-  getUnreadCount() {
-    const notifs = this.getNotifs();
-    return notifs.filter(n => !n.read).length;
+  setTargets(targets) {
+    const merged = { ...this.getTargets(), ...targets };
+    localStorage.setItem(STORAGE_KEYS.SENSOR_TARGETS, JSON.stringify(merged));
+    return merged;
   }
 };
 
 window.FarmStorage = FarmStorage;
+window.PowerStorage = FarmStorage;

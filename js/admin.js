@@ -196,18 +196,22 @@
     }
 
     const t = safeData.telemetry || {};
-    const tEl = document.getElementById('metricTemp');
-    const hEl = document.getElementById('metricHumid');
-    const lEl = document.getElementById('metricLux');
-    const cEl = document.getElementById('metricCo2');
+    const vEl = document.getElementById('metricVoltage');
+    const cEl = document.getElementById('metricCurrent');
+    const pEl = document.getElementById('metricPower');
+    const eEl = document.getElementById('metricEnergy');
+    const fEl = document.getElementById('metricFrequency');
+    const pfEl = document.getElementById('metricPf');
 
-    if (tEl) tEl.textContent = t.temp !== null && t.temp !== undefined ? `${Number(t.temp).toFixed(1)} °C` : '-- °C';
-    if (hEl) hEl.textContent = t.humid !== null && t.humid !== undefined ? `${Number(t.humid).toFixed(1)} %` : '-- %';
-    if (lEl) lEl.textContent = t.lux !== null && t.lux !== undefined ? `${Number(t.lux)} lux` : '-- lux';
-    if (cEl) cEl.textContent = t.co2 !== null && t.co2 !== undefined ? `${Number(t.co2)} ppm` : '-- ppm';
+    if (vEl) vEl.textContent = t.voltage !== null && t.voltage !== undefined ? `${Number(t.voltage).toFixed(1)} V` : '-- V';
+    if (cEl) cEl.textContent = t.current !== null && t.current !== undefined ? `${Number(t.current).toFixed(3)} A` : '-- A';
+    if (pEl) pEl.textContent = t.power !== null && t.power !== undefined ? `${Number(t.power).toFixed(1)} W` : '-- W';
+    if (eEl) eEl.textContent = t.energy !== null && t.energy !== undefined ? `${Number(t.energy).toFixed(3)} kWh` : '-- kWh';
+    if (fEl) fEl.textContent = t.frequency !== null && t.frequency !== undefined ? `${Number(t.frequency).toFixed(1)} Hz` : '-- Hz';
+    if (pfEl) pfEl.textContent = t.pf !== null && t.pf !== undefined ? `${Number(t.pf).toFixed(2)}` : '--';
 
     const relays = safeData.relays || {};
-    ['fogger', 'fan', 'light', 'curtain'].forEach(r => {
+    ['relay1', 'relay2', 'relay3', 'relay4'].forEach(r => {
       const sw = document.getElementById(`adminSwitch${r.charAt(0).toUpperCase() + r.slice(1)}`);
       if (sw && document.activeElement !== sw) {
         sw.checked = Boolean(relays[r]);
@@ -223,13 +227,15 @@
         const el = document.getElementById(id);
         if (el && val !== undefined) el.value = val;
       };
-      setVal('targetTempMin', targets.tempMin);
-      setVal('targetTempMax', targets.tempMax);
-      setVal('targetHumidMin', targets.humidMin);
-      setVal('targetHumidMax', targets.humidMax);
-      setVal('targetLuxMin', targets.luxMin);
-      setVal('targetLuxMax', targets.luxMax);
-      setVal('targetCo2Max', targets.co2Max);
+      setVal('targetVoltageMin', targets.voltageMin);
+      setVal('targetVoltageMax', targets.voltageMax);
+      setVal('targetCurrentMax', targets.currentMax);
+      setVal('targetPowerMax', targets.powerMax);
+      setVal('targetFreqMin', targets.freqMin);
+      setVal('targetFreqMax', targets.freqMax);
+      setVal('targetPfMin', targets.pfMin);
+      setVal('targetEnergyMax', targets.energyMax);
+      setVal('targetTariffRate', targets.tariffRate);
     }
 
     // รวมข้อมูลอุปกรณ์จากทั้งหน้าบ้าน (Shared Registry) และ Cloud
@@ -253,10 +259,10 @@
     if (!container) return;
 
     const items = [
-      { key: 'fogger', name: 'ระบบพ่นหมอก (Fogger)', icon: '💧', desc: 'ปั๊มน้ำเพิ่มความชื้น' },
-      { key: 'fan', name: 'พัดลมระบาย (Fan)', icon: '🌀', desc: 'ระบายความร้อน/ลดชื้น' },
-      { key: 'light', name: 'ไฟส่องสว่าง (LED Light)', icon: '💡', desc: 'ไฟเร่งการเจริญเติบโต' },
-      { key: 'curtain', name: 'ม่านพรางแสง (Curtain)', icon: '🛡️', desc: 'มอเตอร์ควบคุมแสง' }
+      { key: 'relay1', name: 'อุปกรณ์ช่องที่ 1 (Relay 1)', icon: '⚡', desc: 'สวิตช์โหลดหลักช่อง 1' },
+      { key: 'relay2', name: 'อุปกรณ์ช่องที่ 2 (Relay 2)', icon: '🔌', desc: 'สวิตช์โหลดรองช่อง 2' },
+      { key: 'relay3', name: 'อุปกรณ์ช่องที่ 3 (Relay 3)', icon: '💡', desc: 'สวิตช์ระบบแสงสว่างช่อง 3' },
+      { key: 'relay4', name: 'อุปกรณ์ช่องที่ 4 (Relay 4)', icon: '🔋', desc: 'สวิตช์โหลดสำรองช่อง 4' }
     ];
 
     container.innerHTML = items.map(item => {
@@ -659,48 +665,58 @@
 
   window.applySimPreset = function (type) {
     if (type === 'normal') {
-      document.getElementById('simRangeTemp').value = 26.5;
-      document.getElementById('simRangeHumid').value = 85;
-      document.getElementById('simRangeLux').value = 450;
-      document.getElementById('simRangeCo2').value = 480;
-    } else if (type === 'high-temp') {
-      document.getElementById('simRangeTemp').value = 33.0;
-      document.getElementById('simRangeHumid').value = 75;
-      document.getElementById('simRangeLux').value = 850;
-      document.getElementById('simRangeCo2').value = 520;
-    } else if (type === 'low-humid') {
-      document.getElementById('simRangeTemp').value = 27.0;
-      document.getElementById('simRangeHumid').value = 65;
-      document.getElementById('simRangeLux').value = 500;
-      document.getElementById('simRangeCo2').value = 450;
+      document.getElementById('simRangeVoltage').value = 232.0;
+      document.getElementById('simRangeCurrent').value = 1.85;
+      document.getElementById('simRangePower').value = 420;
+      document.getElementById('simRangeEnergy').value = 1.25;
+      document.getElementById('simRangeFrequency').value = 50.0;
+      document.getElementById('simRangePf').value = 0.98;
+    } else if (type === 'overvoltage') {
+      document.getElementById('simRangeVoltage').value = 255.0;
+      document.getElementById('simRangeCurrent').value = 2.1;
+      document.getElementById('simRangePower').value = 520;
+      document.getElementById('simRangeEnergy').value = 1.30;
+      document.getElementById('simRangeFrequency').value = 50.1;
+      document.getElementById('simRangePf').value = 0.97;
+    } else if (type === 'overload') {
+      document.getElementById('simRangeVoltage').value = 228.5;
+      document.getElementById('simRangeCurrent').value = 13.0;
+      document.getElementById('simRangePower').value = 2800;
+      document.getElementById('simRangeEnergy').value = 2.50;
+      document.getElementById('simRangeFrequency').value = 49.9;
+      document.getElementById('simRangePf').value = 0.94;
     }
-    updateSimLabel('temp', document.getElementById('simRangeTemp').value, '°C');
-    updateSimLabel('humid', document.getElementById('simRangeHumid').value, '%');
-    updateSimLabel('lux', document.getElementById('simRangeLux').value, 'lux');
-    updateSimLabel('co2', document.getElementById('simRangeCo2').value, 'ppm');
+    updateSimLabel('voltage', document.getElementById('simRangeVoltage').value, 'V');
+    updateSimLabel('current', document.getElementById('simRangeCurrent').value, 'A');
+    updateSimLabel('power', document.getElementById('simRangePower').value, 'W');
+    updateSimLabel('energy', document.getElementById('simRangeEnergy').value, 'kWh');
+    updateSimLabel('frequency', document.getElementById('simRangeFrequency').value, 'Hz');
+    updateSimLabel('pf', document.getElementById('simRangePf').value, '');
   };
 
   window.submitSimulateTelemetry = async function () {
-    const temp = Number(document.getElementById('simRangeTemp').value);
-    const humid = Number(document.getElementById('simRangeHumid').value);
-    const lux = Number(document.getElementById('simRangeLux').value);
-    const co2 = Number(document.getElementById('simRangeCo2').value);
+    const voltage = Number(document.getElementById('simRangeVoltage').value);
+    const current = Number(document.getElementById('simRangeCurrent').value);
+    const power = Number(document.getElementById('simRangePower').value);
+    const energy = Number(document.getElementById('simRangeEnergy').value);
+    const frequency = Number(document.getElementById('simRangeFrequency').value);
+    const pf = Number(document.getElementById('simRangePf').value);
 
     try {
       let res = await fetch(resolveApiUrl('/api/simulate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ temp, humid, lux, co2 })
+        body: JSON.stringify({ voltage, current, power, energy, frequency, pf })
       });
       if (!res.ok) {
         res = await fetch(resolveApiUrl('/api/telemetry'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ deviceId: 'esp32-simulator', temp, humid, lux, co2 })
+          body: JSON.stringify({ deviceId: 'esp32-simulator', voltage, current, power, energy, frequency, pf })
         });
       }
       if (res.ok) {
-        alert('🚀 ฉีดข้อมูลจำลองเข้าสู่ระบบสำเร็จ! ระบบหน้าบ้านจะอัปเดตตัวเลขและกราฟทันที');
+        alert('🚀 ฉีดข้อมูลจำลอง PZEM-004T เข้าสู่ระบบสำเร็จ! ระบบจะอัปเดตตัวเลข กราฟ และประเมินแจ้งเตือนทันที');
         fetchStatus();
       }
     } catch (e) {
@@ -713,13 +729,15 @@
   // ============================================================
   window.saveAdminTargets = async function () {
     const payload = {
-      tempMin: Number(document.getElementById('targetTempMin').value),
-      tempMax: Number(document.getElementById('targetTempMax').value),
-      humidMin: Number(document.getElementById('targetHumidMin').value),
-      humidMax: Number(document.getElementById('targetHumidMax').value),
-      luxMin: Number(document.getElementById('targetLuxMin').value),
-      luxMax: Number(document.getElementById('targetLuxMax').value),
-      co2Max: Number(document.getElementById('targetCo2Max').value)
+      voltageMin: Number(document.getElementById('targetVoltageMin').value),
+      voltageMax: Number(document.getElementById('targetVoltageMax').value),
+      currentMax: Number(document.getElementById('targetCurrentMax').value),
+      powerMax: Number(document.getElementById('targetPowerMax').value),
+      freqMin: Number(document.getElementById('targetFreqMin').value),
+      freqMax: Number(document.getElementById('targetFreqMax').value),
+      pfMin: Number(document.getElementById('targetPfMin').value),
+      energyMax: Number(document.getElementById('targetEnergyMax').value),
+      tariffRate: Number(document.getElementById('targetTariffRate').value)
     };
 
     try {
@@ -729,38 +747,29 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      alert('💾 บันทึกเกณฑ์ความปลอดภัยมาตรฐานเรียบร้อยแล้ว!');
+      alert('💾 บันทึกเกณฑ์ความปลอดภัยไฟฟ้าเรียบร้อยแล้ว!');
       fetchStatus();
     } catch (e) {
       alert('💾 บันทึกเกณฑ์ความปลอดภัยลงในระบบเรียบร้อยแล้ว!');
     }
   };
 
-  window.applyCropPreset = function (crop) {
-    if (crop === 'mushroom') {
-      document.getElementById('targetTempMin').value = 24;
-      document.getElementById('targetTempMax').value = 28;
-      document.getElementById('targetHumidMin').value = 80;
-      document.getElementById('targetHumidMax').value = 90;
-      document.getElementById('targetLuxMin').value = 100;
-      document.getElementById('targetLuxMax').value = 500;
-      document.getElementById('targetCo2Max').value = 1000;
-    } else if (crop === 'melon') {
-      document.getElementById('targetTempMin').value = 26;
-      document.getElementById('targetTempMax').value = 32;
-      document.getElementById('targetHumidMin').value = 60;
-      document.getElementById('targetHumidMax').value = 75;
-      document.getElementById('targetLuxMin').value = 500;
-      document.getElementById('targetLuxMax').value = 1200;
-      document.getElementById('targetCo2Max').value = 1200;
-    } else if (crop === 'salad') {
-      document.getElementById('targetTempMin').value = 22;
-      document.getElementById('targetTempMax').value = 27;
-      document.getElementById('targetHumidMin').value = 65;
-      document.getElementById('targetHumidMax').value = 80;
-      document.getElementById('targetLuxMin').value = 300;
-      document.getElementById('targetLuxMax').value = 800;
-      document.getElementById('targetCo2Max').value = 1000;
+  window.applyPowerPreset = function (preset) {
+    if (preset === 'light5a') {
+      document.getElementById('targetVoltageMin').value = 200;
+      document.getElementById('targetVoltageMax').value = 245;
+      document.getElementById('targetCurrentMax').value = 5.0;
+      document.getElementById('targetPowerMax').value = 1100;
+    } else if (preset === 'home10a') {
+      document.getElementById('targetVoltageMin').value = 200;
+      document.getElementById('targetVoltageMax').value = 245;
+      document.getElementById('targetCurrentMax').value = 10.0;
+      document.getElementById('targetPowerMax').value = 2200;
+    } else if (preset === 'heavy20a') {
+      document.getElementById('targetVoltageMin').value = 195;
+      document.getElementById('targetVoltageMax').value = 248;
+      document.getElementById('targetCurrentMax').value = 20.0;
+      document.getElementById('targetPowerMax').value = 4400;
     }
     saveAdminTargets();
   };

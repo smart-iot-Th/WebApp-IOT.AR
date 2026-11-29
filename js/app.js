@@ -1,67 +1,117 @@
 /**
- * Smart Farm IoT Application Logic
- * Supports 5 Tabs, Realistic Sensor Simulation, Graph Ranges & Light/Dark Theme
+ * Smart Power IoT (PZEM-004T) Application Logic
+ * Supports 5 Tabs, 6 PZEM Electrical Metrics, 4 Relay Breakers,
+ * Smooth Spline Charts (24h/7d/30d), and Light/Dark Themes
  */
 
-// Remove Netlify injected elements if running on legacy Netlify domains
-function removeNetlifyBadge() {
-  if (!window.location.hostname.includes('netlify')) return;
-  const killNetlify = () => {
-    document.querySelectorAll('iframe, div, a, span, button').forEach(el => {
-      const src = (el.src || '').toLowerCase();
-      const id = (el.id || '').toLowerCase();
-      const className = (typeof el.className === 'string' ? el.className : '').toLowerCase();
-      const title = (el.title || '').toLowerCase();
-      const href = (el.href || '').toLowerCase();
-      const text = (el.innerText || '').toLowerCase().trim();
+const CLOUD_API_ORIGIN = 'https://webapp-iot-ar.onrender.com';
+const GITHUB_API_STATE_URL = 'https://api.github.com/repos/smart-iot-Th/Server-ESP32/contents/data/state.json';
+const GITHUB_RAW_STATE_URL = 'https://raw.githubusercontent.com/smart-iot-Th/Server-ESP32/main/data/state.json';
+const STORAGE_GH_TOKEN_KEY = 'smartpower_gh_pat';
 
-      if (
-        src.includes('netlify') ||
-        id.includes('netlify') ||
-        className.includes('netlify') ||
-        title.includes('netlify') ||
-        href.includes('netlify.com') ||
-        text === 'powered by netlify' ||
-        text.includes('powered by netlify')
-      ) {
-        el.style.setProperty('display', 'none', 'important');
-        el.style.setProperty('opacity', '0', 'important');
-        el.style.setProperty('visibility', 'hidden', 'important');
-        el.style.setProperty('pointer-events', 'none', 'important');
-        try { el.remove(); } catch (e) {}
+function getSavedGithubToken() {
+  return (localStorage.getItem(STORAGE_GH_TOKEN_KEY) || '').trim();
+}
+
+function updateGithubTokenStatusUI() {
+  const el = document.getElementById('githubTokenStatus');
+  if (!el) return;
+  el.textContent = getSavedGithubToken()
+    ? '🟢 ตั้งค่า Token แล้ว (พร้อมสั่งรีเลย์ตรง 24 ชม.)'
+    : '⚪ ยังไม่ได้ใส่ Token (แตะเพื่อตั้งค่า)';
+}
+
+window.openGithubTokenModal = function() {
+  const modal = document.getElementById('githubTokenModal');
+  const input = document.getElementById('githubTokenInput');
+  if (input) input.value = getSavedGithubToken();
+  if (modal) modal.style.display = 'flex';
+};
+
+window.handleSaveGithubToken = function() {
+  const input = document.getElementById('githubTokenInput');
+  const val = (input ? input.value : '').trim();
+  if (val) localStorage.setItem(STORAGE_GH_TOKEN_KEY, val);
+  else localStorage.removeItem(STORAGE_GH_TOKEN_KEY);
+  updateGithubTokenStatusUI();
+  const modal = document.getElementById('githubTokenModal');
+  if (modal) modal.style.display = 'none';
+  alert(val ? 'บันทึก GitHub Token เรียบร้อยแล้ว! ✅ พร้อมสั่งรีเลย์ 24 ชม.' : 'ลบ GitHub Token แล้ว');
+};
+
+async function fetchDirectGithubState() {
+  const token = getSavedGithubToken();
+  try {
+    const headers = { 'Accept': 'application/vnd.github+json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`${GITHUB_API_STATE_URL}?ref=main&t=${Date.now()}`, { headers, cache: 'no-store' });
+    if (res.ok) {
+      const meta = await res.json();
+      if (meta && meta.content) {
+        const decoded = atob(meta.content.replace(/\s+/g, ''));
+        return { sha: meta.sha, state: JSON.parse(decoded) };
       }
-    });
-  };
+    }
+  } catch (_) {}
+  try {
+    const res = await fetch(`${GITHUB_RAW_STATE_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) {
+      return { sha: null, state: await res.json() };
+    }
+  } catch (_) {}
+  return null;
+}
 
-  killNetlify();
-  if (window.MutationObserver) {
-    const observer = new MutationObserver(killNetlify);
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+async function pushDirectGithubCommand(relaysObj, modeVal = null, reason = 'SmartPowerPWA') {
+  const token = getSavedGithubToken();
+  if (!token) return false;
+  try {
+    const fetched = await fetchDirectGithubState();
+    if (!fetched || !fetched.state || !fetched.sha) return false;
+    const state = fetched.state;
+    state.commands = state.commands || {};
+    if (relaysObj) {
+      ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
+        if (relaysObj[k] !== undefined) state.commands[k] = Boolean(relaysObj[k]);
+      });
+    }
+    if (modeVal) state.commands.mode = modeVal;
+    const nowIso = new Date().toISOString();
+    state.meta = { ...(state.meta || {}), version: '1.1.0', updated_by: reason, updated_at: nowIso };
+    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(state, null, 2))));
+    const putRes = await fetch(GITHUB_API_STATE_URL, {
+      method: 'PUT',
+      headers: {
+        'Accept': 'application/vnd.github+json',
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        message: `${reason}: Update relay commands (${nowIso}) [skip ci] [silent]`,
+        content: encoded,
+        sha: fetched.sha,
+        branch: 'main'
+      })
+    });
+    return putRes.ok;
+  } catch (_) {
+    return false;
   }
 }
 
-removeNetlifyBadge();
-
-// State
-let isSimulationActive = true;
-let currentFilter = 'all';
-let currentRange = '24h';
-
-// Mock Live Sensor Data
-const sensorData = {
-  temp: 26.5,
-  humid: 85,
-  co2: 680,
-  lux: 350
-};
+let activeApiOrigin = null;
+let esp32Online = false;
+let currentChartRange = '24h';
+const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
 document.addEventListener('DOMContentLoaded', () => {
-  removeNetlifyBadge();
   initTheme();
   initAuth();
   initSplashScreen();
   initNavigation();
   initDeviceStates();
+  initThresholdLabels();
+  updateGithubTokenStatusUI();
   if (window.IoTNotification && window.IoTNotification.init) {
     window.IoTNotification.init();
   }
@@ -79,48 +129,39 @@ function initSplashScreen() {
   const splash = document.getElementById('appSplashScreen');
   const progressFill = document.getElementById('splashProgressFill');
   const statusText = document.getElementById('splashStatusText');
-
   if (!splash) return;
 
   const steps = [
-    { progress: 28, text: 'กำลังเชื่อมต่อระบบ IoT WebApp...' },
-    { progress: 65, text: 'โหลดข้อมูลอุปกรณ์และเซนเซอร์...' },
-    { progress: 95, text: 'เตรียมพร้อมระบบควบคุม...' },
-    { progress: 100, text: 'ระบบพร้อมใช้งาน' }
+    { progress: 30, text: 'กำลังเชื่อมต่อระบบ Smart Power IoT...' },
+    { progress: 65, text: 'โหลดข้อมูลเซนเซอร์ PZEM-004T...' },
+    { progress: 95, text: 'เตรียมพร้อมระบบแจ้งเตือนความปลอดภัย...' },
+    { progress: 100, text: 'พร้อมใช้งาน' }
   ];
 
   let currentStep = 0;
-  const stepInterval = 320; // 320ms per step = ~1.3s total
-
   const runStep = () => {
     if (currentStep < steps.length) {
       const step = steps[currentStep];
       if (progressFill) progressFill.style.width = `${step.progress}%`;
       if (statusText) statusText.textContent = step.text;
       currentStep++;
-      setTimeout(runStep, stepInterval);
+      setTimeout(runStep, 280);
     } else {
-      // Completed, smoothly fade out splash screen
       setTimeout(() => {
         splash.classList.add('splash-hidden');
         splash.setAttribute('aria-hidden', 'true');
-        setTimeout(() => {
-          splash.style.display = 'none';
-        }, 600);
-      }, 350);
+        setTimeout(() => { splash.style.display = 'none'; }, 550);
+      }, 300);
     }
   };
 
-  // Start smooth progress
-  setTimeout(runStep, 100);
-
-  // Safety fallback: if anything blocks or takes too long, dismiss after 3.2s
+  setTimeout(runStep, 80);
   setTimeout(() => {
     if (!splash.classList.contains('splash-hidden')) {
       splash.classList.add('splash-hidden');
-      setTimeout(() => { splash.style.display = 'none'; }, 600);
+      setTimeout(() => { splash.style.display = 'none'; }, 550);
     }
-  }, 3200);
+  }, 3000);
 }
 
 // --- THEME CONTROLLER (Light / Dark Mode) ---
@@ -133,13 +174,11 @@ window.selectTheme = function(theme, save = true) {
   if (save) FarmStorage.setTheme(theme);
   document.documentElement.setAttribute('data-theme', theme);
 
-  // Update Meta Theme Color
   const metaColor = document.getElementById('metaThemeColor');
   if (metaColor) {
-    metaColor.setAttribute('content', theme === 'dark' ? '#0b0f17' : '#ffffff');
+    metaColor.setAttribute('content', theme === 'dark' ? '#060b16' : '#eef6ff');
   }
 
-  // Update Theme Chooser UI Cards
   const optLight = document.getElementById('themeOptionLight');
   const optDark = document.getElementById('themeOptionDark');
   if (optLight && optDark) {
@@ -157,7 +196,6 @@ function initNavigation() {
     navButtons.forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-tab') === targetTab);
     });
-
     tabPanels.forEach(panel => {
       panel.classList.toggle('active', panel.id === `tab-${targetTab}`);
     });
@@ -174,61 +212,127 @@ function initNavigation() {
 
   navButtons.forEach(btn => {
     btn.addEventListener('click', () => {
-      const tab = btn.getAttribute('data-tab');
-      switchTab(tab);
+      switchTab(btn.getAttribute('data-tab'));
     });
   });
 }
 
-// --- SCREEN 2: CONTROLS & DEVICES ---
+// --- SCREEN 2: CONTROLS & RELAY 1-4 ---
 function initDeviceStates() {
   const devices = FarmStorage.getDevices();
+  const names = FarmStorage.getRelayNames();
   const mode = FarmStorage.getControlMode();
 
   setControlMode(mode, false);
-
-  const foggerSwitch = document.getElementById('switchFogger');
-  const fanSwitch = document.getElementById('switchFan');
-  const lightSwitch = document.getElementById('switchLight');
-  const curtainSwitch = document.getElementById('switchCurtain');
-
-  if (foggerSwitch) foggerSwitch.checked = !!devices.fogger;
-  if (fanSwitch) fanSwitch.checked = !!devices.fan;
-  if (lightSwitch) lightSwitch.checked = !!devices.light;
-  if (curtainSwitch) curtainSwitch.checked = !!devices.curtain;
+  syncRelayUI(devices, names);
 }
 
-window.setControlMode = function(mode, save = true) {
-  if (save) FarmStorage.setControlMode(mode);
+function syncRelayUI(devices, names) {
+  ['relay1', 'relay2', 'relay3', 'relay4'].forEach((key, idx) => {
+    const isOn = Boolean(devices[key]);
+    const label = (names && names[key]) ? names[key] : `อุปกรณ์ช่องที่ ${idx + 1}`;
+    const shortName = `ช่อง ${idx + 1}`;
 
+    const capKey = key.charAt(0).toUpperCase() + key.slice(1);
+    const sw = document.getElementById(`switch${capKey}`);
+    if (sw) sw.checked = isOn;
+
+    const badge = document.getElementById(`badge-${key}`);
+    if (badge) {
+      badge.textContent = isOn ? 'เปิด' : 'ปิด';
+      badge.style.color = isOn ? '#10b981' : 'var(--text-muted)';
+    }
+
+    const lblEl = document.getElementById(`label${capKey}`);
+    if (lblEl) lblEl.textContent = label;
+
+    const pill = document.getElementById(`quickPill${capKey}`);
+    if (pill) pill.classList.toggle('on', isOn);
+
+    const qName = document.getElementById(`quickName${capKey}`);
+    if (qName) qName.textContent = shortName;
+
+    const qState = document.getElementById(`quickState${capKey}`);
+    if (qState) qState.textContent = isOn ? 'เปิด' : 'ปิด';
+  });
+}
+
+window.setControlMode = async function(mode, save = true) {
+  if (save) FarmStorage.setControlMode(mode);
   const btnAuto = document.getElementById('btnModeAuto');
   const btnManual = document.getElementById('btnModeManual');
-
   if (btnAuto && btnManual) {
     btnAuto.classList.toggle('active', mode === 'auto');
     btnManual.classList.toggle('active', mode === 'manual');
   }
+  if (save) {
+    try {
+      const base = activeApiOrigin !== null ? activeApiOrigin : '';
+      await fetch(`${base}/api/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode })
+      });
+    } catch (_) {}
+  }
+};
+
+window.toggleQuickRelay = function(key) {
+  const devices = FarmStorage.getDevices();
+  const nextState = !devices[key];
+  window.toggleDevice(key, nextState);
 };
 
 window.toggleDevice = async function(name, state) {
-  FarmStorage.setDevice(name, state);
-  console.log(`[IoT] Device ${name} set to ${state ? 'ON' : 'OFF'}`);
+  const devices = FarmStorage.setDevice(name, state);
+  syncRelayUI(devices, FarmStorage.getRelayNames());
 
-  // 1. If Firebase Cloud is configured, sync to Firebase
   if (window.IoTFirebase && window.IoTFirebase.isConfigured()) {
     window.IoTFirebase.setRelay(name, state);
   }
 
-  // 2. Also send real command to backend database / ESP32 if local node server is reachable
+  let githubSynced = false;
   try {
-    const targetUrl = (typeof getApiUrl === 'function') ? getApiUrl('/api/control') : '/api/control';
-    await fetch(targetUrl, {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    const res = await fetch(`${base}/api/control`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ relay: name, state: state })
+      body: JSON.stringify({ relay: name, state: Boolean(state) })
     });
+    if (res.ok) {
+      const json = await res.json();
+      githubSynced = Boolean(json && json.githubSynced);
+    }
   } catch (err) {
-    console.warn('[IoT Control] Offline/Local mode, command stored locally:', err);
+    console.warn('[Power Control] Hub unreachable, trying direct GitHub:', err.message);
+  }
+  if (!githubSynced) {
+    await pushDirectGithubCommand(devices, null, 'SmartPowerPWA');
+  }
+};
+
+window.emergencyCutOffAll = async function() {
+  if (!confirm('ยืนยันปิดโหลดไฟฟ้าทั้ง 4 ช่องฉุกเฉินทันที?')) return;
+  ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => FarmStorage.setDevice(k, false));
+  syncRelayUI(FarmStorage.getDevices(), FarmStorage.getRelayNames());
+
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : '';
+    await fetch(`${base}/api/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emergencyOff: true })
+    });
+  } catch (_) {}
+
+  if (window.IoTNotification) {
+    window.IoTNotification.addNotif({
+      title: '🛑 ตัดโหลดไฟฟ้าทั้งหมดฉุกเฉิน!',
+      desc: 'สั่งปิด Relay 1–4 ทั้งหมดเรียบร้อยแล้วเพื่อความปลอดภัย',
+      type: 'warning',
+      sendToHub: false,
+      playSound: true
+    });
   }
 };
 
@@ -236,12 +340,7 @@ window.saveControlSettings = function() {
   alert('บันทึกการตั้งค่าการควบคุมเรียบร้อยแล้ว ✅');
 };
 
-// --- SCREEN 3: REAL-TIME SPLINE CHARTS & RANGES ---
-let currentChartRange = '24h';
-const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-
-// Monotonic cubic spline interpolation (Fritsch-Carlson)
-// Guarantees smooth natural curves with zero loops, zero backward overshoot, and zero artificial spikes
+// --- SCREEN 3: SMOOTH SPLINE CHARTS (Power, Voltage, Current, Energy) ---
 function getSmoothSplinePath(pts) {
   if (!pts || pts.length === 0) return '';
   if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
@@ -249,7 +348,6 @@ function getSmoothSplinePath(pts) {
     return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
   }
 
-  // Deduplicate points with nearly identical X positions (< 1px) to prevent vertical jumps
   const cleanPts = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
     if (pts[i].x - cleanPts[cleanPts.length - 1].x >= 1.0) {
@@ -258,7 +356,6 @@ function getSmoothSplinePath(pts) {
       cleanPts[cleanPts.length - 1] = pts[i];
     }
   }
-
   if (cleanPts.length < 2) {
     return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[pts.length - 1].x.toFixed(1)} ${pts[pts.length - 1].y.toFixed(1)}`;
   }
@@ -269,23 +366,14 @@ function getSmoothSplinePath(pts) {
     const p1 = cleanPts[i];
     const p2 = cleanPts[i + 1];
     const p3 = i < cleanPts.length - 2 ? cleanPts[i + 2] : p2;
-
     const dx = p2.x - p1.x;
-    
-    // Slopes
+
     let s1 = (p2.y - p0.y) / ((p2.x - p0.x) || 1);
     let s2 = (p3.y - p1.y) / ((p3.x - p1.x) || 1);
-
-    // Monotonicity condition: flatten tangent slope at local peaks / valleys
     if ((p2.y - p1.y) * (p1.y - p0.y) <= 0) s1 = 0;
     if ((p3.y - p2.y) * (p2.y - p1.y) <= 0) s2 = 0;
 
-    const cp1x = p1.x + dx / 3;
-    const cp1y = p1.y + (s1 * dx) / 3;
-    const cp2x = p2.x - dx / 3;
-    const cp2y = p2.y - (s2 * dx) / 3;
-
-    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    d += ` C ${(p1.x + dx / 3).toFixed(1)} ${(p1.y + (s1 * dx) / 3).toFixed(1)}, ${(p2.x - dx / 3).toFixed(1)} ${(p2.y - (s2 * dx) / 3).toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
   return d;
 }
@@ -299,22 +387,9 @@ window.selectChartPoint = function(badgeId, badgeClass, dateStr, valStr, unit) {
 };
 
 function renderSingleSplineChart({
-  areaId,
-  lineId,
-  pointsId,
-  emptyOverlayId,
-  badgeId,
-  axisId,
-  yLabelTopId,
-  yLabelMidId,
-  yLabelBotId,
-  series,
-  color,
-  unit,
-  currentVal,
-  isOnline,
-  badgeClass,
-  metricType
+  areaId, lineId, pointsId, emptyOverlayId, badgeId, axisId,
+  yLabelTopId, yLabelMidId, yLabelBotId,
+  series, unit, currentVal, isOnline, badgeClass, metricType, decimals = 1
 }) {
   const areaEl = document.getElementById(areaId);
   const lineEl = document.getElementById(lineId);
@@ -322,36 +397,23 @@ function renderSingleSplineChart({
   const emptyEl = document.getElementById(emptyOverlayId);
   const badgeEl = document.getElementById(badgeId);
   const axisEl = document.getElementById(axisId);
-
   const yLabelTopEl = document.getElementById(yLabelTopId);
   const yLabelMidEl = document.getElementById(yLabelMidId);
   const yLabelBotEl = document.getElementById(yLabelBotId);
 
-  // Time window boundary
   const now = Date.now();
   let windowDuration = 24 * 3600 * 1000;
-  if (currentChartRange === '7d') {
-    windowDuration = 7 * 24 * 3600 * 1000;
-  } else if (currentChartRange === '30d') {
-    windowDuration = 30 * 24 * 3600 * 1000;
-  }
+  if (currentChartRange === '7d') windowDuration = 7 * 24 * 3600 * 1000;
+  else if (currentChartRange === '30d') windowDuration = 30 * 24 * 3600 * 1000;
   const windowStart = now - windowDuration;
 
-  // Filter series strictly to the selected time window and sort ascending
   const inWindow = (Array.isArray(series) ? series : [])
     .filter(s => s && s.time && s.val !== null && s.val !== undefined && s.time >= windowStart && s.time <= now)
     .sort((a, b) => a.time - b.time);
 
-  // Geometry dimensions
-  // Left margin reserved for Y-axis labels (46px). Plot area is from x=46 to x=346 (width = 300).
-  const xMin = 46;
-  const xMax = 346;
-  const plotW = xMax - xMin; // 300
-  const yTopLine = 20;
-  const yBotLine = 80;
-  const plotH = yBotLine - yTopLine; // 60
+  const xMin = 46, xMax = 346, plotW = 300;
+  const yTopLine = 20, yBotLine = 80, plotH = 60;
 
-  // If no data within the selected time range
   if (inWindow.length === 0) {
     if (areaEl) areaEl.setAttribute('d', '');
     if (lineEl) lineEl.setAttribute('d', '');
@@ -360,391 +422,139 @@ function renderSingleSplineChart({
     if (emptyEl) {
       emptyEl.style.display = 'flex';
       const rangeText = currentChartRange === '7d' ? '7 วัน' : currentChartRange === '30d' ? '30 วัน' : '24 ชม.';
-      emptyEl.innerHTML = `
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M3 3v18h18"></path>
-          <path d="M7 16l4-4 4 4 5-6" stroke-dasharray="3 3"></path>
-        </svg>
-        <span>ยังไม่มีข้อมูลบันทึกในรอบ ${rangeText} (${isOnline ? 'รอเซฟข้อมูล...' : 'ออฟไลน์'})</span>
-      `;
+      emptyEl.innerHTML = `<span>ยังไม่มีข้อมูลบันทึกในรอบ ${rangeText} (${isOnline ? 'รอเก็บข้อมูล...' : 'ออฟไลน์'})</span>`;
     }
     if (badgeEl) {
       badgeEl.className = `chart-card-badge ${badgeClass} offline`;
-      badgeEl.textContent = isOnline ? 'รอข้อมูล...' : 'ออฟไลน์ (ไม่มีข้อมูล)';
+      badgeEl.textContent = isOnline ? 'รอข้อมูล...' : 'ออฟไลน์';
     }
     return;
   }
 
-  // Data exists: hide empty overlay
   if (emptyEl) emptyEl.style.display = 'none';
-
-  // Current badge value
-  const latestPointVal = inWindow[inWindow.length - 1].val;
-  const latestVal = currentVal !== null && currentVal !== undefined ? Number(currentVal) : latestPointVal;
+  const latestVal = currentVal !== null && currentVal !== undefined ? Number(currentVal) : inWindow[inWindow.length - 1].val;
   if (badgeEl) {
     badgeEl.className = `chart-card-badge ${badgeClass}`;
-    badgeEl.textContent = `ปัจจุบัน ${Number(latestVal).toFixed(1)} ${unit}`;
+    badgeEl.textContent = `ปัจจุบัน ${Number(latestVal).toFixed(decimals)} ${unit}`;
   }
 
-  // Compute dynamic Y-axis min/max
   const vals = inWindow.map(s => Number(s.val));
   const rawMin = Math.min(...vals);
   const rawMax = Math.max(...vals);
 
-  let scaleMin, scaleMax;
-  if (metricType === 'temp') {
-    scaleMin = Math.floor(Math.min(rawMin, 20) / 2) * 2;
-    scaleMax = Math.ceil(Math.max(rawMax, 32) / 2) * 2;
-    if (scaleMax - scaleMin < 6) scaleMax = scaleMin + 6;
-  } else if (metricType === 'humid') {
-    scaleMin = Math.max(0, Math.floor(Math.min(rawMin, 50) / 10) * 10);
-    scaleMax = Math.min(100, Math.ceil(Math.max(rawMax, 95) / 5) * 5);
-    if (scaleMax - scaleMin < 20) scaleMax = Math.min(100, scaleMin + 25);
-  } else if (metricType === 'lux') {
-    scaleMin = 0;
-    scaleMax = Math.max(500, Math.ceil(Math.max(rawMax * 1.15, 300) / 200) * 200);
-  } else if (metricType === 'co2') {
-    scaleMin = Math.max(300, Math.floor(Math.min(rawMin * 0.9, 400) / 100) * 100);
-    scaleMax = Math.max(1000, Math.ceil(Math.max(rawMax * 1.15, 800) / 200) * 200);
-  } else {
-    scaleMin = Math.floor(rawMin * 0.9);
-    scaleMax = Math.ceil(rawMax * 1.1);
-    if (scaleMin === scaleMax) { scaleMin -= 2; scaleMax += 2; }
+  let scaleMin = Math.floor(rawMin * 0.9);
+  let scaleMax = Math.ceil(rawMax * 1.1);
+  if (metricType === 'voltage') {
+    scaleMin = Math.min(200, Math.floor(rawMin / 5) * 5);
+    scaleMax = Math.max(250, Math.ceil(rawMax / 5) * 5);
   }
-  const scaleMid = Math.round((scaleMin + scaleMax) / 2);
+  if (scaleMax <= scaleMin) scaleMax = scaleMin + 1;
 
-  // Update Y-Axis labels in SVG
-  const unitSuffix = unit === 'lux' ? 'lx' : unit === 'ppm' ? 'p' : unit;
-  if (yLabelTopEl) yLabelTopEl.textContent = `${scaleMax}${unitSuffix}`;
-  if (yLabelMidEl) yLabelMidEl.textContent = `${scaleMid}${unitSuffix}`;
-  if (yLabelBotEl) yLabelBotEl.textContent = `${scaleMin}${unitSuffix}`;
+  if (yLabelTopEl) yLabelTopEl.textContent = scaleMax.toFixed(decimals === 3 ? 2 : 0);
+  if (yLabelMidEl) yLabelMidEl.textContent = ((scaleMax + scaleMin) / 2).toFixed(decimals === 3 ? 2 : 0);
+  if (yLabelBotEl) yLabelBotEl.textContent = scaleMin.toFixed(decimals === 3 ? 2 : 0);
 
-  // Time boundaries of the available data:
-  // Starts strictly from the left edge (xMin) and ends at the right edge (xMax)
-  const tMin = inWindow[0].time;
-  const tMax = inWindow[inWindow.length - 1].time;
-  const timeSpan = tMax - tMin;
-
-  // Generate X-Axis timeline labels matching the plotted time range [tMin, tMax]
-  if (axisEl) {
-    let axisHtml = '';
-    if (timeSpan < 120000) {
-      // Very short time (< 2 min): brand new readings
-      const d = new Date(tMax);
-      const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      axisHtml = `<span>${timeStr}</span><span></span><span></span><span></span><span>ตอนนี้</span>`;
-    } else {
-      const numSteps = 5;
-      const labels = [];
-      for (let i = 0; i < numSteps; i++) {
-        const ratio = i / (numSteps - 1);
-        const t = tMin + (ratio * timeSpan);
-        const d = new Date(t);
-        const isLast = (i === numSteps - 1);
-
-        let labelText = '';
-        if (isLast && Math.abs(now - tMax) < 30 * 60 * 1000) {
-          labelText = (timeSpan <= 24 * 3600 * 1000) ? 'ตอนนี้' : 'วันนี้';
-        } else if (timeSpan <= 24 * 3600 * 1000) {
-          // Within 24h: show HH:mm
-          labelText = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-        } else if (timeSpan <= 72 * 3600 * 1000) {
-          // 2 to 3 days: show Date and Hour to differentiate
-          labelText = `${d.getDate()} ต.ค. ${String(d.getHours()).padStart(2, '0')}น.`;
-        } else {
-          // 4 to 30 days: show Date and Month
-          labelText = `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]}`;
-        }
-        labels.push(labelText);
-      }
-      axisHtml = labels.map(l => `<span>${l}</span>`).join('');
-    }
-    axisEl.innerHTML = axisHtml;
-  }
-
-  // Left-aligned Coordinate Mapping:
-  // First point starts at xMin (left edge), last point ends at xMax (right edge)
-  const pts = inWindow.map((s, idx) => {
-    let tRatio = 0;
-    if (timeSpan > 0) {
-      tRatio = Math.max(0, Math.min(1, (s.time - tMin) / timeSpan));
-    } else if (inWindow.length > 1) {
-      tRatio = idx / (inWindow.length - 1);
-    }
-    const x = xMin + (tRatio * plotW);
-    const vRatio = Math.max(0, Math.min(1, (s.val - scaleMin) / (scaleMax - scaleMin)));
-    const y = yBotLine - (vRatio * plotH);
-    return {
-      x: Math.max(xMin, Math.min(xMax, x)),
-      y: Math.max(12, Math.min(88, y)),
-      time: s.time,
-      val: s.val
-    };
+  const pts = inWindow.map((item, idx) => {
+    const x = inWindow.length === 1 ? (xMin + plotW / 2) : xMin + (idx / (inWindow.length - 1)) * plotW;
+    const ratio = (Number(item.val) - scaleMin) / (scaleMax - scaleMin);
+    const y = yBotLine - Math.max(0, Math.min(1, ratio)) * plotH;
+    return { x, y, item };
   });
 
-  // If only 1 data point
-  if (pts.length === 1) {
-    const singlePt = pts[0];
-    if (lineEl) lineEl.setAttribute('d', `M ${xMin} ${singlePt.y} L ${xMax} ${singlePt.y}`);
-    if (areaEl) areaEl.setAttribute('d', `M ${xMin} ${singlePt.y} L ${xMax} ${singlePt.y} L ${xMax} 95 L ${xMin} 95 Z`);
-    if (pointsEl) {
-      pointsEl.innerHTML = `<circle cx="${((xMin + xMax) / 2).toFixed(1)}" cy="${singlePt.y.toFixed(1)}" r="4.5" fill="${color}" stroke="#ffffff" stroke-width="2" class="chart-pulse-point"/>`;
-    }
-    return;
+  const linePath = getSmoothSplinePath(pts);
+  if (lineEl) lineEl.setAttribute('d', linePath);
+  if (areaEl && pts.length > 0) {
+    const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${yBotLine} L ${pts[0].x.toFixed(1)} ${yBotLine} Z`;
+    areaEl.setAttribute('d', areaPath);
   }
 
-  // 2 or more points: draw monotonic smooth spline spanning full width
-  const lineD = getSmoothSplinePath(pts);
-  const areaD = `${lineD} L ${xMax} 95 L ${xMin} 95 Z`;
-
-  if (lineEl) lineEl.setAttribute('d', lineD);
-  if (areaEl) areaEl.setAttribute('d', areaD);
-
-  // Render point dots with interactive tap support
   if (pointsEl) {
-    let circlesHtml = '';
     const step = Math.max(1, Math.floor(pts.length / 8));
-    for (let i = 0; i < pts.length - 1; i += step) {
-      const p = pts[i];
-      const d = new Date(p.time);
-      const dateStr = `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      circlesHtml += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="${color}" style="cursor: pointer;" onclick="selectChartPoint('${badgeId}', '${badgeClass}', '${dateStr}', '${p.val.toFixed(1)}', '${unit}')"/>`;
-    }
-    // Last point (most recent)
-    const lastPt = pts[pts.length - 1];
-    const lastD = new Date(lastPt.time);
-    const lastDateStr = `${lastD.getDate()} ${THAI_MONTHS_SHORT[lastD.getMonth()]} ${String(lastD.getHours()).padStart(2, '0')}:${String(lastD.getMinutes()).padStart(2, '0')}`;
-    circlesHtml += `<circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="4.5" fill="${color}" stroke="#ffffff" stroke-width="2" class="chart-pulse-point" style="cursor: pointer;" onclick="selectChartPoint('${badgeId}', '${badgeClass}', '${lastDateStr}', '${lastPt.val.toFixed(1)}', '${unit}')"/>`;
-    pointsEl.innerHTML = circlesHtml;
+    pointsEl.innerHTML = pts.filter((_, i) => i % step === 0 || i === pts.length - 1).map(p => {
+      const d = new Date(p.item.time);
+      const label = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" class="chart-point" onclick="selectChartPoint('${badgeId}', '${badgeClass}', '${label}', '${Number(p.item.val).toFixed(decimals)}', '${unit}')"></circle>`;
+    }).join('');
+  }
+
+  if (axisEl && pts.length > 0) {
+    const indices = [0, Math.floor(pts.length / 2), pts.length - 1];
+    const uniqueIdx = [...new Set(indices)];
+    axisEl.innerHTML = uniqueIdx.map(idx => {
+      const p = pts[idx];
+      const d = new Date(p.item.time);
+      const txt = currentChartRange === '24h'
+        ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+        : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]}`;
+      return `<text x="${p.x.toFixed(1)}" y="108" text-anchor="middle" class="chart-x-label">${txt}</text>`;
+    }).join('');
   }
 }
 
-window.renderAllEsp32Charts = function(history, isOnline, telemetry) {
-  const allHistory = Array.isArray(history) ? history : [];
-
-  // 1. Temperature
-  const tempSeries = allHistory
-    .filter(h => h && h.temp !== null && h.temp !== undefined)
-    .map(h => ({ val: Number(h.temp), time: h.time }));
+window.renderAllEsp32Charts = function(history, isOnline, telemetry = {}) {
+  const list = Array.isArray(history) ? history : [];
   renderSingleSplineChart({
-    areaId: 'pathTempArea',
-    lineId: 'pathTempLine',
-    pointsId: 'pointsTemp',
-    emptyOverlayId: 'emptyChartTemp',
-    badgeId: 'chartBadgeTemp',
-    axisId: 'axisTemp',
-    yLabelTopId: 'yLabelTopTemp',
-    yLabelMidId: 'yLabelMidTemp',
-    yLabelBotId: 'yLabelBotTemp',
-    series: tempSeries,
-    color: '#ef4444',
-    unit: '°C',
-    currentVal: telemetry ? telemetry.temp : null,
-    isOnline: isOnline,
-    badgeClass: 'temp',
-    metricType: 'temp'
+    areaId: 'pathPowerArea', lineId: 'pathPowerLine', pointsId: 'pointsPower',
+    emptyOverlayId: 'emptyChartPower', badgeId: 'chartBadgePower', axisId: 'axisPower',
+    yLabelTopId: 'yLabelTopPower', yLabelMidId: 'yLabelMidPower', yLabelBotId: 'yLabelBotPower',
+    series: list.map(h => ({ time: h.time, val: h.power })),
+    unit: 'W', currentVal: telemetry.power, isOnline, badgeClass: 'power', metricType: 'power', decimals: 1
   });
-
-  // 2. Humidity
-  const humidSeries = allHistory
-    .filter(h => h && h.humid !== null && h.humid !== undefined)
-    .map(h => ({ val: Number(h.humid), time: h.time }));
   renderSingleSplineChart({
-    areaId: 'pathHumidArea',
-    lineId: 'pathHumidLine',
-    pointsId: 'pointsHumid',
-    emptyOverlayId: 'emptyChartHumid',
-    badgeId: 'chartBadgeHumid',
-    axisId: 'axisHumid',
-    yLabelTopId: 'yLabelTopHumid',
-    yLabelMidId: 'yLabelMidHumid',
-    yLabelBotId: 'yLabelBotHumid',
-    series: humidSeries,
-    color: '#3b82f6',
-    unit: '%',
-    currentVal: telemetry ? telemetry.humid : null,
-    isOnline: isOnline,
-    badgeClass: 'humid',
-    metricType: 'humid'
+    areaId: 'pathVoltageArea', lineId: 'pathVoltageLine', pointsId: 'pointsVoltage',
+    emptyOverlayId: 'emptyChartVoltage', badgeId: 'chartBadgeVoltage', axisId: 'axisVoltage',
+    yLabelTopId: 'yLabelTopVoltage', yLabelMidId: 'yLabelMidVoltage', yLabelBotId: 'yLabelBotVoltage',
+    series: list.map(h => ({ time: h.time, val: h.voltage })),
+    unit: 'V', currentVal: telemetry.voltage, isOnline, badgeClass: 'volt', metricType: 'voltage', decimals: 1
   });
-
-  // 3. Lux
-  const luxSeries = allHistory
-    .filter(h => h && h.lux !== null && h.lux !== undefined)
-    .map(h => ({ val: Number(h.lux), time: h.time }));
   renderSingleSplineChart({
-    areaId: 'pathLuxArea',
-    lineId: 'pathLuxLine',
-    pointsId: 'pointsLux',
-    emptyOverlayId: 'emptyChartLux',
-    badgeId: 'chartBadgeLux',
-    axisId: 'axisLux',
-    yLabelTopId: 'yLabelTopLux',
-    yLabelMidId: 'yLabelMidLux',
-    yLabelBotId: 'yLabelBotLux',
-    series: luxSeries,
-    color: '#f59e0b',
-    unit: 'lux',
-    currentVal: telemetry ? telemetry.lux : null,
-    isOnline: isOnline,
-    badgeClass: 'lux',
-    metricType: 'lux'
+    areaId: 'pathCurrentArea', lineId: 'pathCurrentLine', pointsId: 'pointsCurrent',
+    emptyOverlayId: 'emptyChartCurrent', badgeId: 'chartBadgeCurrent', axisId: 'axisCurrent',
+    yLabelTopId: 'yLabelTopCurrent', yLabelMidId: 'yLabelMidCurrent', yLabelBotId: 'yLabelBotCurrent',
+    series: list.map(h => ({ time: h.time, val: h.current })),
+    unit: 'A', currentVal: telemetry.current, isOnline, badgeClass: 'curr', metricType: 'current', decimals: 3
   });
-
-  // 4. CO2
-  const co2Series = allHistory
-    .filter(h => h && h.co2 !== null && h.co2 !== undefined)
-    .map(h => ({ val: Number(h.co2), time: h.time }));
   renderSingleSplineChart({
-    areaId: 'pathCo2Area',
-    lineId: 'pathCo2Line',
-    pointsId: 'pointsCo2',
-    emptyOverlayId: 'emptyChartCo2',
-    badgeId: 'chartBadgeCo2',
-    axisId: 'axisCo2',
-    yLabelTopId: 'yLabelTopCo2',
-    yLabelMidId: 'yLabelMidCo2',
-    yLabelBotId: 'yLabelBotCo2',
-    series: co2Series,
-    color: '#10b981',
-    unit: 'ppm',
-    currentVal: telemetry ? telemetry.co2 : null,
-    isOnline: isOnline,
-    badgeClass: 'co2',
-    metricType: 'co2'
+    areaId: 'pathEnergyArea', lineId: 'pathEnergyLine', pointsId: 'pointsEnergy',
+    emptyOverlayId: 'emptyChartEnergy', badgeId: 'chartBadgeEnergy', axisId: 'axisEnergy',
+    yLabelTopId: 'yLabelTopEnergy', yLabelMidId: 'yLabelMidEnergy', yLabelBotId: 'yLabelBotEnergy',
+    series: list.map(h => ({ time: h.time, val: h.energy })),
+    unit: 'kWh', currentVal: telemetry.energy, isOnline, badgeClass: 'energy', metricType: 'energy', decimals: 3
   });
 };
 
-window.setChartRange = function(range) {
+window.setGraphRange = function(range) {
   currentChartRange = range;
-  const btn24h = document.getElementById('btnRange24h');
-  const btn7d = document.getElementById('btnRange7d');
-  const btn30d = document.getElementById('btnRange30d');
-
-  if (btn24h) btn24h.classList.toggle('active', range === '24h');
-  if (btn7d) btn7d.classList.toggle('active', range === '7d');
-  if (btn30d) btn30d.classList.toggle('active', range === '30d');
-
+  ['24h', '7d', '30d'].forEach(r => {
+    const btn = document.getElementById(`btnRange${r}`);
+    if (btn) btn.classList.toggle('active', r === range);
+  });
   if (window.latestEsp32Data) {
-    window.renderAllEsp32Charts(window.latestEsp32Data.history || [], window.latestEsp32Data.online, window.latestEsp32Data.telemetry);
+    window.renderAllEsp32Charts(window.latestEsp32Data.history || [], esp32Online, window.latestEsp32Data.telemetry);
   }
 };
 
-// --- SCREEN 4: NOTIFICATIONS CONTROLLER (DELEGATED TO js/notification.js) ---
-// การแสดงผลประวัติการแจ้งเตือนทั้งหมดจัดการโดยโมดูล window.IoTNotification ใน js/notification.js
-
-// ============================================================
-// NATIVE DEVICE WEB NOTIFICATION CONTROLLER (Direct from WebApp)
-// ============================================================
-function checkIsIOS() {
-  return /iPad|iPhone|iPod/.test(navigator.userAgent) || 
-         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-}
-
-function checkIsStandalone() {
-  return window.navigator.standalone === true || 
-         window.matchMedia('(display-mode: standalone)').matches;
-}
-
-window.openIOSNotifModal = function() {
-  const m = document.getElementById('iosNotifModal');
-  if (m) m.style.display = 'flex';
-};
-
-window.closeIOSNotifModal = function() {
-  const m = document.getElementById('iosNotifModal');
-  if (m) m.style.display = 'none';
-};
-
-
-// ============================================================
-// REAL ESP32 HARDWARE TELEMETRY & DATABASE BRIDGE
-// ============================================================
-const CLOUD_API_ORIGIN = 'https://webapp-iot-ar.onrender.com';
-let esp32Online = false;
-let activeApiOrigin = null;
-
-function getApiUrl(path) {
-  if (activeApiOrigin !== null) {
-    return activeApiOrigin ? `${activeApiOrigin}${path}` : path;
-  }
-  // If running directly on Render
-  if (window.location.origin.includes('onrender.com')) {
-    return path;
-  }
-  // If running on local server port 3000
-  if (window.location.port === '3000' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    return path;
-  }
-  // Default to public Cloud Render endpoint so all devices (GitHub Pages, mobile 5G) talk to the same cloud!
-  return `${CLOUD_API_ORIGIN}${path}`;
-}
-
-window.openEsp32Modal = function() {
-  const m = document.getElementById('esp32GuideModal');
-  if (m) m.style.display = 'flex';
-};
-
-window.closeEsp32Modal = function() {
-  const m = document.getElementById('esp32GuideModal');
-  if (m) m.style.display = 'none';
-};
-
-window.openFirebaseGuideModal = function() {
-  const m = document.getElementById('firebaseGuideModal');
-  if (m) m.style.display = 'flex';
-};
-
-window.closeFirebaseGuideModal = function() {
-  const m = document.getElementById('firebaseGuideModal');
-  if (m) m.style.display = 'none';
-};
-
-window.handleSaveFirebaseUrl = function() {
-  const input = document.getElementById('firebaseDbUrlInput');
-  if (!input) return;
-  const url = input.value.trim();
-  if (url && !url.startsWith('https://')) {
-    alert('กรุณาใส่ URL ของ Firebase Realtime Database ให้ถูกต้อง (ต้องขึ้นต้นด้วย https://)');
-    return;
-  }
-  if (window.IoTFirebase) {
-    window.IoTFirebase.saveUrl(url);
-    alert('บันทึกการตั้งค่า Firebase เรียบร้อยแล้ว! ✅ ระบบกำลังเชื่อมต่อระบบคลาวด์');
-  }
-};
-
+// --- TELEMETRY POLLING & UI UPDATER ---
 async function fetchEsp32Telemetry() {
   const candidates = [];
-
   if (activeApiOrigin !== null) {
     candidates.push(activeApiOrigin ? `${activeApiOrigin}/api/status` : '/api/status');
   } else {
-    // 1. If running on Render, relative is top priority
-    if (window.location.origin.includes('onrender.com')) {
+    const host = window.location.hostname;
+    const isSelfServer = host === 'localhost' || host === '127.0.0.1' || host.endsWith('.trycloudflare.com') || host.endsWith('.onrender.com');
+    if (isSelfServer) {
       candidates.push('/api/status');
     }
-    // 2. Primary Cloud Render URL (accessible from GitHub Pages, mobile 5G, and everywhere)
     candidates.push(`${CLOUD_API_ORIGIN}/api/status`);
-
-    // 3. Local fallback candidates
-    if (window.location.port === '3000') {
-      candidates.push('/api/status');
-    }
-    candidates.push('http://127.0.0.1:3000/api/status');
-    candidates.push('http://localhost:3000/api/status');
   }
 
-  const uniqueCandidates = [...new Set(candidates)];
   let successData = null;
-
-  for (const url of uniqueCandidates) {
+  for (const url of [...new Set(candidates)]) {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2500);
       const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
       clearTimeout(timeoutId);
-
       if (res.ok) {
         successData = await res.json();
         try {
@@ -753,211 +563,285 @@ async function fetchEsp32Telemetry() {
         } catch (_) {}
         break;
       }
-    } catch (err) {
-      // Try next candidate
+    } catch (_) {}
+  }
+
+  // Auto-discover live Cloudflare Tunnel URL from Render Hub so GitHub Pages works from anywhere
+  if (successData && successData.relays && successData.relays._hubUrl && activeApiOrigin === CLOUD_API_ORIGIN) {
+    const hubUrl = String(successData.relays._hubUrl).replace(/\/+$/, '');
+    if (hubUrl.startsWith('https://')) {
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 3000);
+        const hubRes = await fetch(`${hubUrl}/api/status`, { cache: 'no-store', signal: controller.signal });
+        clearTimeout(tid);
+        if (hubRes.ok) {
+          successData = await hubRes.json();
+          activeApiOrigin = hubUrl;
+          window.__discoveredHubUrl = hubUrl;
+        }
+      } catch (_) {}
+    }
+  }
+  // Direct GitHub Cloud merge/fallback so GitHub Pages ALWAYS shows real-time PZEM-004T values 24/7 (even if PC is off or Render is sleeping)
+  const needsGithubTelemetry = !successData || !successData.online || !successData.telemetry || successData.telemetry.voltage === undefined || successData.telemetry.voltage === null;
+  if (needsGithubTelemetry) {
+    const fetched = await fetchDirectGithubState();
+    if (fetched && fetched.state && fetched.state.telemetry) {
+      const gh = fetched.state;
+      const lastMs = gh.telemetry.last_seen ? new Date(gh.telemetry.last_seen).getTime() : Date.now();
+      const secAgo = Math.max(0, Math.round((Date.now() - lastMs) / 1000));
+      const ghData = {
+        online: secAgo < 180,
+        secondsAgo: secAgo,
+        device: { id: 'esp32-relay-x4', name: 'บอร์ด ESP32 Relay + PZEM-004T (GitHub Cloud)', ip: gh.telemetry.ip_address, rssi: gh.telemetry.rssi },
+        telemetry: gh.telemetry,
+        relays: {
+          relay1: Boolean(gh.commands?.relay1),
+          relay2: Boolean(gh.commands?.relay2),
+          relay3: Boolean(gh.commands?.relay3),
+          relay4: Boolean(gh.commands?.relay4)
+        },
+        controlMode: gh.commands?.mode || 'manual',
+        display: gh.display || null,
+        targets: (successData && successData.targets) ? successData.targets : FarmStorage.getTargets(),
+        history: (successData && Array.isArray(successData.history)) ? successData.history : [],
+        messages: (successData && Array.isArray(successData.messages)) ? successData.messages : [],
+        devices: (successData && Array.isArray(successData.devices)) ? successData.devices : [],
+        s3Server: (successData && successData.s3Server) ? successData.s3Server : null
+      };
+      successData = ghData;
     }
   }
 
   if (successData) {
     updateEsp32UI(successData);
   } else {
-    // API server unreachable or offline
     updateEsp32UI({ online: false, telemetry: {} });
   }
+}
+
+function setChip(el, text, isWarn) {
+  if (!el) return;
+  el.textContent = text;
+  el.className = `pzem-status-chip ${isWarn ? 'warn' : 'ok'}`;
 }
 
 function updateEsp32UI(data) {
   esp32Online = Boolean(data && data.online);
   window.updateEsp32UI = updateEsp32UI;
 
-  // 1. Home Banner Badge
+  const targets = { ...FarmStorage.getTargets(), ...(data.targets || {}) };
+  const t = data.telemetry || {};
+
   const homeBadge = document.getElementById('homeConnBadge');
   const homeDot = document.getElementById('homeConnDot');
   const homeText = document.getElementById('homeConnText');
 
-  // 2. Sensor Value Elements
-  const tempEl = document.getElementById('sensorTemp');
-  const humidEl = document.getElementById('sensorHumid');
-  const co2El = document.getElementById('sensorCo2');
-  const luxEl = document.getElementById('sensorLux');
+  const heroPowerEl = document.getElementById('heroPowerValue');
+  const heroCostEl = document.getElementById('heroEstCost');
+  const heroFillEl = document.getElementById('heroLoadBarFill');
+  const heroPctEl = document.getElementById('heroLoadPercentText');
+  const heroTariffEl = document.getElementById('heroTariffText');
 
-  // 3. Settings ESP32 Bridge Card
+  const elVolt = document.getElementById('sensorVoltage');
+  const elCurr = document.getElementById('sensorCurrent');
+  const elPow = document.getElementById('sensorPower');
+  const elEn = document.getElementById('sensorEnergy');
+  const elFreq = document.getElementById('sensorFrequency');
+  const elPf = document.getElementById('sensorPf');
+
+  const chipVolt = document.getElementById('chipVoltage');
+  const chipCurr = document.getElementById('chipCurrent');
+  const chipPow = document.getElementById('chipPower');
+  const chipEn = document.getElementById('chipEnergy');
+  const chipFreq = document.getElementById('chipFrequency');
+  const chipPf = document.getElementById('chipPf');
+
   const bridgeDot = document.getElementById('bridgeStatusDot');
   const bridgeTitle = document.getElementById('bridgeStatusTitle');
   const bridgeBadge = document.getElementById('bridgeStatusBadge');
   const bridgeDesc = document.getElementById('bridgeStatusDesc');
 
-  // 4. Device Status Page Elements (#view-devices)
   const devHeaderBadge = document.getElementById('devStatusHeaderBadge');
   const devHeaderDot = document.getElementById('devStatusHeaderDot');
   const devHeaderText = document.getElementById('devStatusHeaderText');
+  const badgeIds = ['badgeDeviceSensor', 'badgeDeviceMist', 'badgeDeviceFan', 'badgeDeviceLight', 'badgeDeviceBox'];
 
-  const badgeSensor = document.getElementById('badgeDeviceSensor');
-  const badgeMist = document.getElementById('badgeDeviceMist');
-  const badgeFan = document.getElementById('badgeDeviceFan');
-  const badgeLight = document.getElementById('badgeDeviceLight');
-  const badgeBox = document.getElementById('badgeDeviceBox');
+  if (data.relays) {
+    ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
+      if (data.relays[k] !== undefined) FarmStorage.setDevice(k, Boolean(data.relays[k]));
+    });
+    syncRelayUI(FarmStorage.getDevices(), data.relayNames || FarmStorage.getRelayNames());
+  }
 
-  // 5. Chart Badges
-  const graphTempBadge = document.querySelector('.chart-card-badge.temp');
-  const graphHumidBadge = document.querySelector('.chart-card-badge.humid');
-  const graphLuxBadge = document.querySelector('.chart-card-badge.lux');
+  if (esp32Online) {
+    const hasPzem = t.voltage !== null && t.voltage !== undefined;
+    const tariff = Number(targets.tariffRate || 4.20);
+    const maxPower = Number(targets.powerMax || 2200);
 
-  if (esp32Online && data.telemetry && data.telemetry.temp !== null && data.telemetry.temp !== undefined) {
-    // --- REAL ONLINE STATE ---
-    const t = Number(data.telemetry.temp);
-    const h = Number(data.telemetry.humid);
-    const c = Number(data.telemetry.co2);
-    const l = Number(data.telemetry.lux);
-
-    // Update Home Banner
     if (homeBadge) homeBadge.className = 'banner-status-badge';
     if (homeDot) homeDot.className = 'banner-status-dot';
-    if (homeText) homeText.textContent = `เชื่อมต่อ ESP32 สำเร็จ (${data.secondsAgo !== null ? data.secondsAgo + 's' : 'Online'})`;
+    if (homeText) homeText.textContent = `บอร์ดออนไลน์ (${data.secondsAgo !== null ? data.secondsAgo + 's' : 'Live'})`;
 
-    // Update Sensors
-    if (tempEl) tempEl.textContent = `${t.toFixed(1)} °C`;
-    if (humidEl) humidEl.textContent = `${h.toFixed(1)} %`;
-    if (co2El) co2El.textContent = `${c} ppm`;
-    if (luxEl) luxEl.textContent = `${l} lux`;
-
-    // Update Settings Card
     if (bridgeDot) bridgeDot.className = 'esp32-bridge-dot';
-    if (bridgeTitle) bridgeTitle.textContent = 'สถานะ ESP32: ออนไลน์';
-    if (bridgeBadge) {
-      bridgeBadge.className = 'esp32-badge-tag';
-      bridgeBadge.textContent = 'เชื่อมต่อแล้ว';
-    }
-    if (bridgeDesc) {
-      bridgeDesc.textContent = `รับข้อมูลล่าสุดเมื่อ ${data.secondsAgo || 0} วินาทีที่แล้ว จากบอร์ด ESP32 สำเร็จ`;
-    }
+    if (bridgeTitle) bridgeTitle.textContent = 'สถานะ ESP32 + PZEM-004T: ออนไลน์';
+    if (bridgeBadge) { bridgeBadge.className = 'esp32-badge-tag'; bridgeBadge.textContent = 'เชื่อมต่อแล้ว'; }
+    if (bridgeDesc) bridgeDesc.textContent = `รับสัญญาณล่าสุดเมื่อ ${data.secondsAgo || 0} วินาทีที่แล้ว (IP: ${data.device?.ip || '--'}, RSSI: ${data.device?.rssi ?? t.rssi ?? '--'} dBm)`;
 
-    // Update Device Status Page (#view-devices)
     if (devHeaderBadge) devHeaderBadge.className = 'sub-online-badge';
     if (devHeaderDot) devHeaderDot.className = 'sub-online-dot';
     if (devHeaderText) devHeaderText.textContent = 'ออนไลน์';
+    ['badgeDeviceMist', 'badgeDeviceFan'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) { b.className = 'device-card-badge'; b.textContent = 'ออนไลน์'; }
+    });
 
-    if (badgeSensor) { badgeSensor.className = 'device-card-badge'; badgeSensor.textContent = 'ออนไลน์'; }
-    if (badgeMist) { badgeMist.className = 'device-card-badge'; badgeMist.textContent = 'ออนไลน์'; }
-    if (badgeFan) { badgeFan.className = 'device-card-badge'; badgeFan.textContent = 'ออนไลน์'; }
-    if (badgeLight) { badgeLight.className = 'device-card-badge'; badgeLight.textContent = 'ออนไลน์'; }
-    if (badgeBox) { badgeBox.className = 'device-card-badge'; badgeBox.textContent = 'ออนไลน์'; }
+    const sensorBadge = document.getElementById('badgeDeviceSensor');
+    if (hasPzem) {
+      const v = Number(t.voltage);
+      const a = Number(t.current || 0);
+      const w = Number(t.power || 0);
+      const kwh = Number(t.energy || 0);
+      const hz = Number(t.frequency || 0);
+      const pf = Number(t.pf || 0);
+      const loadPct = Math.min(100, Math.round((w / maxPower) * 100));
 
-    // Automatic Threshold Check on real data via IoTNotification
-    if (window.IoTNotification && window.IoTNotification.evaluateTelemetry) {
-      window.IoTNotification.evaluateTelemetry(data);
+      if (heroPowerEl) heroPowerEl.innerHTML = `${w.toFixed(1)} <small>W</small>`;
+      if (heroCostEl) heroCostEl.textContent = `฿${(kwh * tariff).toFixed(2)}`;
+      if (heroFillEl) heroFillEl.style.width = `${loadPct}%`;
+      if (heroPctEl) heroPctEl.textContent = `โหลดใช้งาน: ${loadPct}% ของพิกัด ${maxPower} W`;
+      if (heroTariffEl) heroTariffEl.textContent = `อัตรา ${tariff.toFixed(2)} ฿/หน่วย`;
+
+      if (elVolt) elVolt.textContent = `${v.toFixed(1)} V`;
+      if (elCurr) elCurr.textContent = `${a.toFixed(3)} A`;
+      if (elPow) elPow.textContent = `${w.toFixed(1)} W`;
+      if (elEn) elEn.textContent = `${kwh.toFixed(3)} kWh`;
+      if (elFreq) elFreq.textContent = `${hz.toFixed(1)} Hz`;
+      if (elPf) elPf.textContent = `${pf.toFixed(2)}`;
+
+      setChip(chipVolt, v > targets.voltageMax ? 'ไฟเกิน' : (v < targets.voltageMin ? 'ไฟตก' : 'ปกติ'), v > targets.voltageMax || v < targets.voltageMin);
+      setChip(chipCurr, a > targets.currentMax ? 'เกินพิกัด' : 'ปกติ', a > targets.currentMax);
+      setChip(chipPow, w > targets.powerMax ? 'Overload' : 'ปกติ', w > targets.powerMax);
+      setChip(chipEn, `฿${(kwh * tariff).toFixed(2)}`, false);
+      setChip(chipFreq, (hz < targets.freqMin || hz > targets.freqMax) ? 'ผิดปกติ' : 'เสถียร', hz < targets.freqMin || hz > targets.freqMax);
+      setChip(chipPf, (w > 50 && pf < targets.pfMin) ? 'PF ต่ำ' : 'ดีมาก', w > 50 && pf < targets.pfMin);
+      if (sensorBadge) { sensorBadge.className = 'device-card-badge'; sensorBadge.textContent = 'ออนไลน์'; }
+
+      if (window.IoTNotification && window.IoTNotification.evaluateTelemetry) {
+        window.IoTNotification.evaluateTelemetry(data);
+      }
+    } else {
+      if (heroPowerEl) heroPowerEl.innerHTML = `-- <small>W</small>`;
+      if (heroCostEl) heroCostEl.textContent = '฿0.00';
+      if (heroFillEl) heroFillEl.style.width = '0%';
+      if (heroPctEl) heroPctEl.textContent = 'รอค่าเซนเซอร์ PZEM-004T จากบอร์ดจริง';
+
+      if (elVolt) elVolt.textContent = '-- V';
+      if (elCurr) elCurr.textContent = '-- A';
+      if (elPow) elPow.textContent = '-- W';
+      if (elEn) elEn.textContent = '-- kWh';
+      if (elFreq) elFreq.textContent = '-- Hz';
+      if (elPf) elPf.textContent = '--';
+
+      [chipVolt, chipCurr, chipPow, chipEn, chipFreq, chipPf].forEach(c => {
+        if (c) { c.textContent = 'รอค่า PZEM'; c.className = 'pzem-status-chip'; }
+      });
+      if (sensorBadge) { sensorBadge.className = 'device-card-badge offline'; sensorBadge.textContent = 'รอค่า PZEM'; }
     }
-
   } else {
-    // --- REAL OFFLINE STATE (No fake numbers, strictly offline as requested) ---
-    // Update Home Banner
     if (homeBadge) homeBadge.className = 'banner-status-badge offline';
     if (homeDot) homeDot.className = 'banner-status-dot offline';
-    if (homeText) homeText.textContent = 'ออฟไลน์ (รอเชื่อมต่อ ESP32)';
+    if (homeText) homeText.textContent = 'ออฟไลน์ (รอสัญญาณ)';
 
-    // Update Sensors to placeholder
-    if (tempEl) tempEl.textContent = '-- °C';
-    if (humidEl) humidEl.textContent = '-- %';
-    if (co2El) co2El.textContent = '-- ppm';
-    if (luxEl) luxEl.textContent = '-- lux';
+    if (heroPowerEl) heroPowerEl.innerHTML = `-- <small>W</small>`;
+    if (heroCostEl) heroCostEl.textContent = '฿0.00';
+    if (heroFillEl) heroFillEl.style.width = '0%';
 
-    // Update Settings Card
+    if (elVolt) elVolt.textContent = '-- V';
+    if (elCurr) elCurr.textContent = '-- A';
+    if (elPow) elPow.textContent = '-- W';
+    if (elEn) elEn.textContent = '-- kWh';
+    if (elFreq) elFreq.textContent = '-- Hz';
+    if (elPf) elPf.textContent = '--';
+
     if (bridgeDot) bridgeDot.className = 'esp32-bridge-dot offline';
     if (bridgeTitle) bridgeTitle.textContent = 'สถานะ ESP32: ออฟไลน์';
-    if (bridgeBadge) {
-      bridgeBadge.className = 'esp32-badge-tag offline';
-      bridgeBadge.textContent = 'รอเชื่อมต่อ';
-    }
-    if (bridgeDesc) {
-      bridgeDesc.textContent = 'ยังไม่มีสัญญาณจากบอร์ด ESP32 เข้าสู่ฐานข้อมูล ระบบจะแสดงสถานะออฟไลน์ตามจริง';
-    }
+    if (bridgeBadge) { bridgeBadge.className = 'esp32-badge-tag offline'; bridgeBadge.textContent = 'รอเชื่อมต่อ'; }
+    if (bridgeDesc) bridgeDesc.textContent = 'ยังไม่มีสัญญาณจากบอร์ด ESP32 + PZEM-004T';
 
-    // Update Device Status Page (#view-devices)
     if (devHeaderBadge) devHeaderBadge.className = 'sub-online-badge offline';
     if (devHeaderDot) devHeaderDot.className = 'sub-online-dot offline';
     if (devHeaderText) devHeaderText.textContent = 'ออฟไลน์';
-
-    if (badgeSensor) { badgeSensor.className = 'device-card-badge offline'; badgeSensor.textContent = 'ออฟไลน์'; }
-    if (badgeMist) { badgeMist.className = 'device-card-badge offline'; badgeMist.textContent = 'ออฟไลน์'; }
-    if (badgeFan) { badgeFan.className = 'device-card-badge offline'; badgeFan.textContent = 'ออฟไลน์'; }
-    if (badgeLight) { badgeLight.className = 'device-card-badge offline'; badgeLight.textContent = 'ออฟไลน์'; }
-    if (badgeBox) { badgeBox.className = 'device-card-badge offline'; badgeBox.textContent = 'ออฟไลน์'; }
+    badgeIds.forEach(id => {
+      const b = document.getElementById(id);
+      if (b) { b.className = 'device-card-badge offline'; b.textContent = 'ออฟไลน์'; }
+    });
   }
 
-  // 5. Sync Server Notifications & Device Count in Real-Time (works even when ESP32 is offline)
+  if (data.controlMode) {
+    setControlMode(data.controlMode, false);
+  }
+
+  // Update ESP32-S3 Server & LVGL Display independent live badges
+  const s3Badge = document.getElementById('badgeDeviceBox');
+  if (s3Badge && data.s3Server) {
+    if (data.s3Server.online) {
+      s3Badge.className = 'device-card-badge';
+      s3Badge.textContent = `ออนไลน์ (${data.s3Server.written || 0} log)`;
+    } else {
+      s3Badge.className = 'device-card-badge offline';
+      s3Badge.textContent = 'ออฟไลน์';
+    }
+  }
+
+  const lvglBadge = document.getElementById('badgeDeviceLight');
+  if (lvglBadge && data.display) {
+    const dispTs = data.display.last_seen ? new Date(data.display.last_seen).getTime() : 0;
+    const dispOnline = Boolean(data.display.online && (Date.now() - dispTs < 180000));
+    lvglBadge.className = dispOnline ? 'device-card-badge' : 'device-card-badge offline';
+    lvglBadge.textContent = dispOnline ? 'ออนไลน์' : 'รอเชื่อมต่อ';
+  }
+
   if (data && window.IoTNotification && typeof window.IoTNotification.ingestServerStatus === 'function') {
     window.IoTNotification.ingestServerStatus(data);
   }
 
-  // 6. Update Real Charts Dynamically
   window.latestEsp32Data = data;
   if (window.renderAllEsp32Charts) {
-    window.renderAllEsp32Charts(data.history || [], esp32Online, data.telemetry);
+    window.renderAllEsp32Charts(data.history || [], esp32Online, t);
   }
 }
 
 function startEsp32Polling() {
   fetchEsp32Telemetry();
-  setInterval(fetchEsp32Telemetry, 3000);
+  setInterval(fetchEsp32Telemetry, 4000);
 }
 
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
-
-// ============================================================
-// AUTHENTICATION & LOGIN CONTROLLER (Matching Image 2)
-// ============================================================
+// --- AUTHENTICATION ---
 function initAuth() {
   const isLoggedIn = localStorage.getItem('iot_webapp_logged_in') === 'true';
   const loginScreen = document.getElementById('appLoginScreen');
   if (loginScreen) {
-    if (isLoggedIn) {
-      loginScreen.classList.add('login-hidden');
-    } else {
-      loginScreen.classList.remove('login-hidden');
-    }
+    loginScreen.classList.toggle('login-hidden', isLoggedIn);
   }
 }
 
 window.handleLoginSubmit = function(e) {
   if (e) e.preventDefault();
-  const submitBtn = document.getElementById('btnLoginSubmit');
-  if (!submitBtn) return;
-
-  const originalContent = submitBtn.innerHTML;
-  submitBtn.innerHTML = `<span>กำลังเข้าสู่ระบบ...</span>`;
-  submitBtn.disabled = true;
-
-  setTimeout(() => {
-    localStorage.setItem('iot_webapp_logged_in', 'true');
-    const loginScreen = document.getElementById('appLoginScreen');
-    if (loginScreen) {
-      loginScreen.classList.add('login-hidden');
-    }
-    submitBtn.innerHTML = originalContent;
-    submitBtn.disabled = false;
-  }, 400);
+  localStorage.setItem('iot_webapp_logged_in', 'true');
+  const loginScreen = document.getElementById('appLoginScreen');
+  if (loginScreen) loginScreen.classList.add('login-hidden');
 };
 
-window.quickGuestLogin = function() {
-  handleLoginSubmit(null);
-};
+window.quickGuestLogin = function() { handleLoginSubmit(null); };
 
 window.handleLogout = function() {
-  if (confirm('คุณต้องการออกจากระบบ IoT WebApp ใช่หรือไม่?')) {
+  if (confirm('คุณต้องการออกจากระบบ Smart Power IoT ใช่หรือไม่?')) {
     localStorage.removeItem('iot_webapp_logged_in');
     const loginScreen = document.getElementById('appLoginScreen');
-    if (loginScreen) {
-      loginScreen.classList.remove('login-hidden');
-    }
-    showSettingsView('main');
+    if (loginScreen) loginScreen.classList.remove('login-hidden');
+    showSettingsView('settings-main');
   }
 };
 
@@ -966,84 +850,48 @@ window.togglePasswordVisibility = function() {
   const eyeOpen = document.getElementById('eyeIconOpen');
   const eyeClosed = document.getElementById('eyeIconClosed');
   if (!input) return;
-
-  if (input.type === 'password') {
-    input.type = 'text';
-    if (eyeOpen) eyeOpen.style.display = 'none';
-    if (eyeClosed) eyeClosed.style.display = 'block';
-  } else {
-    input.type = 'password';
-    if (eyeOpen) eyeOpen.style.display = 'block';
-    if (eyeClosed) eyeClosed.style.display = 'none';
-  }
+  const isPass = input.type === 'password';
+  input.type = isPass ? 'text' : 'password';
+  if (eyeOpen) eyeOpen.style.display = isPass ? 'none' : 'block';
+  if (eyeClosed) eyeClosed.style.display = isPass ? 'block' : 'none';
 };
 
-// ============================================================
-// SETTINGS SUB-VIEWS CONTROLLER (Matching Image 1)
-// ============================================================
+// --- SETTINGS SUB-VIEWS ---
 window.showSettingsView = function(viewName) {
-  const views = document.querySelectorAll('.sub-settings-view');
-  views.forEach(v => v.classList.remove('active'));
-
+  document.querySelectorAll('.sub-settings-view').forEach(v => v.classList.remove('active'));
   const targetView = document.getElementById(`view-${viewName}`);
-  if (targetView) {
-    targetView.classList.add('active');
-  } else {
-    const mainView = document.getElementById('view-settings-main');
-    if (mainView) mainView.classList.add('active');
-  }
-
-  if (viewName === 'schedule') {
-    renderScheduleList();
-  }
+  if (targetView) targetView.classList.add('active');
+  else document.getElementById('view-settings-main')?.classList.add('active');
+  if (viewName === 'schedule') renderScheduleList();
 };
 
-// ============================================================
-// AUTOMATION SCHEDULE DATA & CONTROLLER (Screen 3)
-// ============================================================
-let activeScheduleCategory = 'mist';
+// --- SCHEDULE MANAGER ---
+let activeScheduleCategory = 'relay1';
 let schedules = [
-  { id: 1, category: 'mist', time: '06:00 - 06:30', days: 'จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์', active: true },
-  { id: 2, category: 'mist', time: '10:00 - 10:30', days: 'จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์', active: true },
-  { id: 3, category: 'mist', time: '14:00 - 14:30', days: 'จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์', active: true },
-  { id: 4, category: 'mist', time: '18:00 - 18:30', days: 'จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์', active: true },
-  { id: 5, category: 'fan', time: '08:00 - 08:30', days: 'จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์', active: true },
-  { id: 6, category: 'fan', time: '12:00 - 12:45', days: 'จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์', active: true },
-  { id: 7, category: 'light', time: '06:00 - 18:00', days: 'จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์', active: true }
+  { id: 1, category: 'relay1', time: '08:00 - 17:00', days: 'ทุกวัน', active: true },
+  { id: 2, category: 'relay2', time: '18:00 - 23:00', days: 'ทุกวัน', active: true },
+  { id: 3, category: 'relay3', time: '18:00 - 06:00', days: 'ทุกวัน', active: true }
 ];
 
 window.selectScheduleCategory = function(cat) {
   activeScheduleCategory = cat;
-  const pills = document.querySelectorAll('.schedule-pill-btn');
-  pills.forEach(p => p.classList.remove('active'));
-
-  const activeBtn = document.getElementById(`pill${cat.charAt(0).toUpperCase() + cat.slice(1)}`);
-  if (activeBtn) activeBtn.classList.add('active');
-
+  document.querySelectorAll('.schedule-pill-btn').forEach(p => p.classList.remove('active'));
+  const cap = cat.charAt(0).toUpperCase() + cat.slice(1);
+  document.getElementById(`pill${cap}`)?.classList.add('active');
   renderScheduleList();
 };
 
 function renderScheduleList() {
   const container = document.getElementById('scheduleListContainer');
   if (!container) return;
-
   const filtered = schedules.filter(s => s.category === activeScheduleCategory);
   if (filtered.length === 0) {
-    container.innerHTML = `
-      <div style="text-align: center; padding: 30px 10px; color: var(--text-muted); font-size: 0.9rem;">
-        ไม่มีตารางเวลาสำหรับอุปกรณ์นี้<br>กด "เพิ่มตารางเวลา" เพื่อสร้างใหม่
-      </div>
-    `;
+    container.innerHTML = `<div style="text-align:center;padding:30px;color:var(--text-muted);">ยังไม่มีตารางเวลาสำหรับช่องนี้</div>`;
     return;
   }
-
   container.innerHTML = filtered.map(item => `
     <div class="schedule-item-card">
       <div class="schedule-item-left">
-        <svg class="schedule-clock-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
         <div>
           <div class="schedule-time-range">${item.time}</div>
           <div class="schedule-days-text">${item.days}</div>
@@ -1054,7 +902,6 @@ function renderScheduleList() {
           <input type="checkbox" ${item.active ? 'checked' : ''} onchange="toggleScheduleActive(${item.id}, this.checked)">
           <span class="slider"></span>
         </label>
-        <button class="schedule-more-btn" type="button" onclick="alert('ตัวเลือกตารางเวลา ${item.time}')">⋮</button>
       </div>
     </div>
   `).join('');
@@ -1070,80 +917,93 @@ window.openAddScheduleModal = function() {
   if (modal) {
     document.getElementById('scheduleCategory').value = activeScheduleCategory;
     modal.style.display = 'flex';
-    modal.setAttribute('aria-hidden', 'false');
   }
 };
 
 window.closeAddScheduleModal = function() {
   const modal = document.getElementById('scheduleModal');
-  if (modal) {
-    modal.style.display = 'none';
-    modal.setAttribute('aria-hidden', 'true');
-  }
+  if (modal) modal.style.display = 'none';
 };
 
 window.handleSaveSchedule = function(e) {
   e.preventDefault();
   const cat = document.getElementById('scheduleCategory').value;
   const start = document.getElementById('scheduleStartTime').value || '08:00';
-  const end = document.getElementById('scheduleEndTime').value || '08:30';
-
-  schedules.push({
-    id: Date.now(),
-    category: cat,
-    time: `${start} - ${end}`,
-    days: 'จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์',
-    active: true
-  });
-
+  const end = document.getElementById('scheduleEndTime').value || '17:00';
+  schedules.push({ id: Date.now(), category: cat, time: `${start} - ${end}`, days: 'ทุกวัน', active: true });
   closeAddScheduleModal();
   selectScheduleCategory(cat);
 };
 
-// ============================================================
-// THRESHOLD MODAL CONTROLLER (Screen 1)
-// ============================================================
+// --- THRESHOLD MODAL ---
+function initThresholdLabels() {
+  const t = FarmStorage.getTargets();
+  const vEl = document.getElementById('labelThreshVoltage');
+  const cEl = document.getElementById('labelThreshCurrent');
+  const pEl = document.getElementById('labelThreshPower');
+  const fEl = document.getElementById('labelThreshTariff');
+  if (vEl) vEl.textContent = `${t.voltageMin} - ${t.voltageMax} V`;
+  if (cEl) cEl.textContent = `${t.currentMax} A`;
+  if (pEl) pEl.textContent = `${t.powerMax} W`;
+  if (fEl) fEl.textContent = `${Number(t.tariffRate).toFixed(2)} บาท/หน่วย`;
+}
+
 window.promptEditThreshold = function(key, title, defaultValue) {
   const modal = document.getElementById('thresholdModal');
-  const modalTitle = document.getElementById('thresholdModalTitle');
-  const inputVal = document.getElementById('thresholdInputValue');
-  const keyInput = document.getElementById('thresholdKey');
-  const labelDesc = document.getElementById('thresholdLabelDesc');
-
-  if (modal) {
-    modalTitle.textContent = title;
-    keyInput.value = key;
-    labelDesc.textContent = `กำหนดช่วงค่าที่ต้องการ (${title})`;
-    
-    const curLabel = document.getElementById(`labelThresh${key.charAt(0).toUpperCase() + key.slice(1)}`);
-    inputVal.value = curLabel ? curLabel.textContent.trim() : defaultValue;
-    
-    modal.style.display = 'flex';
-    modal.setAttribute('aria-hidden', 'false');
-  }
+  if (!modal) return;
+  document.getElementById('thresholdModalTitle').textContent = title;
+  document.getElementById('thresholdKey').value = key;
+  document.getElementById('thresholdLabelDesc').textContent = `กำหนดค่าใหม่ (${title})`;
+  document.getElementById('thresholdInputValue').value = defaultValue;
+  modal.style.display = 'flex';
 };
 
 window.closeThresholdModal = function() {
   const modal = document.getElementById('thresholdModal');
-  if (modal) {
-    modal.style.display = 'none';
-    modal.setAttribute('aria-hidden', 'true');
-  }
+  if (modal) modal.style.display = 'none';
 };
 
-window.handleSaveThreshold = function(e) {
+window.handleSaveThreshold = async function(e) {
   e.preventDefault();
   const key = document.getElementById('thresholdKey').value;
-  const val = document.getElementById('thresholdInputValue').value.trim();
+  const rawVal = document.getElementById('thresholdInputValue').value.trim();
+  const updated = {};
 
-  const targetLabel = document.getElementById(`labelThresh${key.charAt(0).toUpperCase() + key.slice(1)}`);
-  if (targetLabel && val) {
-    const oldVal = targetLabel.textContent.trim();
-    targetLabel.textContent = val;
-    if (window.IoTNotification && window.IoTNotification.recordConfigChange) {
-      window.IoTNotification.recordConfigChange(`เกณฑ์ ${key}`, oldVal, val);
-    }
+  if (key === 'voltage') {
+    const parts = rawVal.replace(/[^\d.-]/g, ' ').trim().split(/\s+/).map(Number);
+    if (parts.length >= 2) { updated.voltageMin = parts[0]; updated.voltageMax = parts[1]; }
+  } else if (key === 'current') {
+    updated.currentMax = parseFloat(rawVal);
+  } else if (key === 'power') {
+    updated.powerMax = parseFloat(rawVal);
+  } else if (key === 'tariff') {
+    updated.tariffRate = parseFloat(rawVal);
   }
+
+  const newTargets = FarmStorage.setTargets(updated);
+  initThresholdLabels();
   closeThresholdModal();
+
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : '';
+    await fetch(`${base}/api/targets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newTargets)
+    });
+  } catch (_) {}
 };
 
+window.handleSaveFirebaseUrl = function() {
+  const input = document.getElementById('firebaseDbUrlInput');
+  if (!input) return;
+  const url = input.value.trim();
+  if (url && !url.startsWith('https://')) {
+    alert('กรุณาใส่ URL ของ Firebase Realtime Database ให้ถูกต้อง (https://)');
+    return;
+  }
+  if (window.IoTFirebase) {
+    window.IoTFirebase.saveUrl(url);
+    alert('บันทึกการตั้งค่า Firebase เรียบร้อยแล้ว! ✅');
+  }
+};

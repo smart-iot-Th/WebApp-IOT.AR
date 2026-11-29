@@ -1,13 +1,13 @@
 /* ============================================================
-   Smart IoT Farm - Clean Minimalist Style System
-   Supports 5 Tabs, Clean Green Aesthetic & Light/Dark Themes
+   Smart Power IoT (PZEM-004T) - Clean Energy Style System
+   Supports 5 Tabs, Electric Cyan/Emerald Aesthetic & Light/Dark Themes
    ============================================================ */
 
 @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap');
 
 :root {
-  /* Light Theme (Default - IoT WebApp Sky-Blue & Royal Blue) */
-  --bg-app: #f0f7ff;
+  /* Light Theme (Smart Power IoT - Clean Electric Sky & Navy) */
+  --bg-app: #eef6ff;
   --bg-card: #ffffff;
   --bg-card-muted: #f8fafc;
   --bg-input: #f1f5f9;
@@ -17,35 +17,48 @@
   --text-body: #334155;
   --text-muted: #64748b;
   
-  /* Primary IoT Royal Blue Accents (Matching Login Screen) */
-  --primary: #2563eb;
-  --primary-dark: #1d4ed8;
-  --primary-light: #3b82f6;
-  --primary-bg: #eff6ff;
-  --primary-border: #bfdbfe;
-  --primary-gradient: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  /* Primary Electric Cyan-Blue Accents */
+  --primary: #0284c7;
+  --primary-dark: #0369a1;
+  --primary-light: #38bdf8;
+  --primary-bg: #e0f2fe;
+  --primary-border: #bae6fd;
+  --primary-gradient: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
   
-  /* Accent Green/Teal for IoT Online status and toggles */
+  /* Accent Green/Teal for Online status */
   --accent-online: #10b981;
   --accent-online-bg: #ecfdf5;
 
-  /* Metric Accents */
+  /* Electrical Metric Accents (PZEM-004T) */
+  --volt-color: #f59e0b;
+  --volt-bg: #fffbeb;
+  --curr-color: #0ea5e9;
+  --curr-bg: #f0f9ff;
+  --power-color: #ef4444;
+  --power-bg: #fef2f2;
+  --energy-color: #10b981;
+  --energy-bg: #ecfdf5;
+  --freq-color: #8b5cf6;
+  --freq-bg: #f5f3ff;
+  --pf-color: #06b6d4;
+  --pf-bg: #ecfeff;
+
   --temp-color: #ef4444;
   --temp-bg: #fef2f2;
   --humid-color: #0284c7;
   --humid-bg: #f0f9ff;
-  --co2-color: #64748b;
-  --co2-bg: #f8fafc;
+  --co2-color: #10b981;
+  --co2-bg: #ecfdf5;
   --lux-color: #f59e0b;
   --lux-bg: #fffbeb;
 
   /* Borders & Shadows */
-  --border-card: #e2e8f0;
+  --border-card: #dbeafe;
   --border-subtle: #f1f5f9;
-  --shadow-sm: 0 2px 8px rgba(37, 99, 235, 0.04);
-  --shadow-md: 0 4px 16px rgba(37, 99, 235, 0.06);
-  --shadow-card: 0 8px 24px rgba(37, 99, 235, 0.07);
-  --shadow-nav: 0 -4px 20px rgba(37, 99, 235, 0.05);
+  --shadow-sm: 0 2px 8px rgba(2, 132, 199, 0.05);
+  --shadow-md: 0 4px 16px rgba(2, 132, 199, 0.08);
+  --shadow-card: 0 8px 24px rgba(2, 132, 199, 0.09);
+  --shadow-nav: 0 -4px 20px rgba(2, 132, 199, 0.06);
 
   /* Radius */
   --radius-sm: 12px;
@@ -61,36 +74,43 @@
   --sab: env(safe-area-inset-bottom, 0px);
 }
 
-/* Dark Theme Variables */
+/* Dark Theme Variables (Deep Power Command Center) */
 [data-theme="dark"] {
-  --bg-app: #0b1329;
-  --bg-card: #131d36;
-  --bg-card-muted: #1a2745;
-  --bg-input: #1e2c4f;
-  --bg-nav: rgba(19, 29, 54, 0.96);
+  --bg-app: #060b16;
+  --bg-card: #0f172a;
+  --bg-card-muted: #162038;
+  --bg-input: #1e293b;
+  --bg-nav: rgba(15, 23, 42, 0.96);
 
   --text-title: #f8fafc;
   --text-body: #cbd5e1;
   --text-muted: #94a3b8;
 
-  --primary: #3b82f6;
-  --primary-dark: #2563eb;
-  --primary-light: #60a5fa;
-  --primary-bg: rgba(37, 99, 235, 0.18);
-  --primary-border: rgba(59, 130, 246, 0.35);
-  --primary-gradient: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  --primary: #38bdf8;
+  --primary-dark: #0284c7;
+  --primary-light: #7dd3fc;
+  --primary-bg: rgba(14, 165, 233, 0.16);
+  --primary-border: rgba(56, 189, 248, 0.35);
+  --primary-gradient: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+
+  --volt-bg: rgba(245, 158, 11, 0.15);
+  --curr-bg: rgba(14, 165, 233, 0.15);
+  --power-bg: rgba(239, 68, 68, 0.15);
+  --energy-bg: rgba(16, 185, 129, 0.15);
+  --freq-bg: rgba(139, 92, 246, 0.15);
+  --pf-bg: rgba(6, 182, 212, 0.15);
 
   --temp-bg: rgba(239, 68, 68, 0.15);
   --humid-bg: rgba(2, 132, 199, 0.15);
-  --co2-bg: rgba(100, 116, 139, 0.2);
+  --co2-bg: rgba(16, 185, 129, 0.15);
   --lux-bg: rgba(245, 158, 11, 0.15);
 
-  --border-card: #203158;
-  --border-subtle: #172444;
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.4);
-  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.4);
-  --shadow-nav: 0 -4px 25px rgba(0, 0, 0, 0.5);
+  --border-card: #1e293b;
+  --border-subtle: #131c31;
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-nav: 0 -4px 25px rgba(0, 0, 0, 0.55);
 }
 
 /* Base Reset & Native App Touch */

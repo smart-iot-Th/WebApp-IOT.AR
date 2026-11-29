@@ -2613,3 +2613,288 @@ input:checked + .slider:before {
 
 
 
+
+
+/* ============================================================
+   SMART POWER IoT (PZEM-004T) - NEW COMPONENT STYLES
+   ============================================================ */
+.power-hero-card {
+  background: linear-gradient(135deg, #0c192c 0%, #0f294a 55%, #0369a1 100%);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  color: #ffffff;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 12px 28px rgba(2, 132, 199, 0.24);
+  margin-bottom: 18px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.power-hero-card::after {
+  content: "";
+  position: absolute;
+  top: -40px;
+  right: -40px;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.power-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.power-hero-title {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: #bae6fd;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.power-hero-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.power-hero-watts {
+  font-size: 2.35rem;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  line-height: 1.05;
+  color: #ffffff;
+  font-family: 'Outfit', 'Kanit', sans-serif;
+}
+
+.power-hero-watts small {
+  font-size: 1rem;
+  font-weight: 500;
+  color: #7dd3fc;
+  margin-left: 4px;
+}
+
+.power-hero-cost {
+  text-align: right;
+}
+
+.power-hero-cost-label {
+  font-size: 0.72rem;
+  color: #93c5fd;
+  display: block;
+}
+
+.power-hero-cost-val {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #34d399;
+}
+
+.power-load-track {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.power-load-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #10b981, #38bdf8, #f59e0b);
+  border-radius: 999px;
+  transition: width 0.45s ease;
+}
+
+.power-hero-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.pzem-grid-6 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.pzem-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pzem-card:active {
+  transform: scale(0.98);
+}
+
+.pzem-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pzem-icon-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.pzem-icon-badge.volt { background: var(--volt-bg); color: var(--volt-color); }
+.pzem-icon-badge.curr { background: var(--curr-bg); color: var(--curr-color); }
+.pzem-icon-badge.power { background: var(--power-bg); color: var(--power-color); }
+.pzem-icon-badge.energy { background: var(--energy-bg); color: var(--energy-color); }
+.pzem-icon-badge.freq { background: var(--freq-bg); color: var(--freq-color); }
+.pzem-icon-badge.pf { background: var(--pf-bg); color: var(--pf-color); }
+
+.pzem-status-chip {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text-muted);
+}
+
+.pzem-status-chip.ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+
+.pzem-status-chip.warn {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.pzem-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.pzem-value {
+  font-size: 1.38rem;
+  font-weight: 700;
+  color: var(--text-title);
+  font-family: 'Outfit', 'Kanit', sans-serif;
+  line-height: 1.15;
+}
+
+.quick-relay-strip {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 16px;
+}
+
+.quick-relay-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.quick-relay-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-title);
+}
+
+.quick-relay-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.quick-relay-pill {
+  border: 1px solid var(--border-card);
+  background: var(--bg-card-muted);
+  border-radius: 12px;
+  padding: 8px 6px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.quick-relay-pill.on {
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(14, 165, 233, 0.5);
+  color: var(--primary);
+}
+
+.quick-relay-pill-name {
+  font-size: 0.72rem;
+  font-weight: 600;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-relay-pill-state {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+  display: block;
+}
+
+.quick-relay-pill.on .quick-relay-pill-state {
+  color: #10b981;
+  font-weight: 600;
+}
+
+.btn-emergency-off {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  font-family: var(--font-base);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+  transition: all 0.2s ease;
+}
+
+.btn-emergency-off:active {
+  transform: scale(0.98);
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.chart-card-badge.volt { background: var(--volt-bg); color: var(--volt-color); }
+.chart-card-badge.curr { background: var(--curr-bg); color: var(--curr-color); }
+.chart-card-badge.power { background: var(--power-bg); color: var(--power-color); }
+.chart-card-badge.energy { background: var(--energy-bg); color: var(--energy-color); }

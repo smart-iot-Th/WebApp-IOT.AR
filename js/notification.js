@@ -22,27 +22,32 @@
   const pageLoadTime = Date.now();
 
   const lastAlertTimes = {
-    temp: 0,
-    humid: 0,
-    co2: 0,
-    lux: 0
+    voltage: 0,
+    current: 0,
+    power: 0,
+    energy: 0,
+    frequency: 0,
+    pf: 0
   };
   let lastOnlineState = null;
   const lastRelayStates = {
-    fogger: null,
-    fan: null,
-    light: null,
-    curtain: null
+    relay1: null,
+    relay2: null,
+    relay3: null,
+    relay4: null
   };
 
   function getHubUrl() {
-    if (
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
-      window.location.port === '3000'
-    ) {
-      return window.location.origin;
+    if (window.__discoveredHubUrl) {
+      return window.__discoveredHubUrl;
     }
-    if (window.location.origin.includes('onrender.com')) {
+    const host = window.location.hostname;
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.trycloudflare.com') ||
+      host.endsWith('.onrender.com')
+    ) {
       return window.location.origin;
     }
     return CLOUD_RENDER_HUB;
@@ -54,7 +59,7 @@
       window.notifyModelInstance = new window.NotifyModel({
         hubUrl,
         appId: DEFAULT_APP_ID,
-        appName: 'IoT WebApp',
+        appName: 'Smart Power IoT',
         swPath: './sw.js'
       });
     } else {
@@ -364,19 +369,24 @@
       const isOnline = Boolean(data.online);
       const telemetry = data.telemetry || {};
       const relays = data.relays || {};
-      const targets = data.targets || {
-        tempMin: 24, tempMax: 28,
-        humidMin: 80, humidMax: 90,
-        co2Max: 1000,
-        luxMin: 200, luxMax: 1000
-      };
+      const relayNames = data.relayNames || (window.FarmStorage ? window.FarmStorage.getRelayNames() : {
+        relay1: 'อุปกรณ์ช่องที่ 1',
+        relay2: 'อุปกรณ์ช่องที่ 2',
+        relay3: 'อุปกรณ์ช่องที่ 3',
+        relay4: 'อุปกรณ์ช่องที่ 4'
+      });
+      const targets = data.targets || (window.FarmStorage ? window.FarmStorage.getTargets() : {
+        voltageMin: 200, voltageMax: 245,
+        currentMax: 10.0, powerMax: 2200,
+        energyMax: 100.0, freqMin: 49.0, freqMax: 51.0, pfMin: 0.70, tariffRate: 4.20
+      });
 
       if (lastOnlineState !== null && lastOnlineState !== isOnline) {
         this.addNotif({
           title: isOnline ? 'ESP32 เชื่อมต่อสำเร็จ (ออนไลน์)' : 'ESP32 ขาดการเชื่อมต่อ (ออฟไลน์)',
           desc: isOnline
-            ? `บอร์ด ${data.device?.name || 'ESP32'} เริ่มต้นส่งข้อมูลเซนเซอร์เข้าสู่ระบบเรียบร้อยแล้ว`
-            : 'ไม่ได้รับสัญญาณจากบอร์ดเกิน 25 วินาที ระบบเปลี่ยนเป็นสถานะออฟไลน์',
+            ? `บอร์ด ${data.device?.name || 'ESP32 + PZEM-004T'} เริ่มส่งค่าพลังงานเข้าสู่ระบบแล้ว`
+            : 'ไม่ได้รับสัญญาณจากบอร์ดเกินกำหนด ระบบเปลี่ยนเป็นสถานะออฟไลน์',
           type: isOnline ? 'system' : 'warning',
           meta: { event: isOnline ? 'online' : 'offline' }
         });
@@ -384,19 +394,13 @@
       lastOnlineState = isOnline;
 
       if (relays) {
-        const relayLabels = {
-          fogger: 'ระบบพ่นหมอก',
-          fan: 'พัดลมระบายอากาศ',
-          light: 'ระบบไฟส่องสว่าง LED',
-          curtain: 'ม่านพรางแสง'
-        };
-
-        ['fogger', 'fan', 'light', 'curtain'].forEach(k => {
+        ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
           if (relays[k] !== undefined && lastRelayStates[k] !== null && lastRelayStates[k] !== relays[k]) {
+            const label = relayNames[k] || k;
             const stateStr = relays[k] ? 'เปิดทำงาน ✅' : 'ปิดทำงาน ⏹️';
             this.addNotif({
-              title: `${relayLabels[k]}: ${stateStr}`,
-              desc: `คำสั่งสวิตช์ควบคุม ${relayLabels[k]} เปลี่ยนเป็นสถานะ ${relays[k] ? 'เปิด' : 'ปิด'}`,
+              title: `${label}: ${stateStr}`,
+              desc: `สวิตช์ควบคุม ${label} เปลี่ยนเป็นสถานะ ${relays[k] ? 'เปิด' : 'ปิด'}`,
               type: 'system',
               meta: { relay: k, state: relays[k] },
               sendToHub: false
@@ -408,71 +412,83 @@
         });
       }
 
-      if (!isOnline || telemetry.temp === null || telemetry.temp === undefined) return;
+      if (!isOnline || telemetry.voltage === null || telemetry.voltage === undefined) return;
 
-      const t = Number(telemetry.temp);
-      const h = Number(telemetry.humid);
-      const c = Number(telemetry.co2);
-      const l = Number(telemetry.lux);
+      const v = Number(telemetry.voltage);
+      const a = Number(telemetry.current || 0);
+      const w = Number(telemetry.power || 0);
+      const kwh = Number(telemetry.energy || 0);
+      const hz = Number(telemetry.frequency || 0);
+      const pf = Number(telemetry.pf || 0);
 
-      if (now - lastAlertTimes.temp > COOLDOWN_MS) {
-        if (t > targets.tempMax) {
+      if (now - lastAlertTimes.voltage > COOLDOWN_MS) {
+        if (v > targets.voltageMax) {
           this.addNotif({
-            title: '⚠️ อุณหภูมิสูงเกินกำหนด!',
-            desc: `อุณหภูมิปัจจุบัน ${t.toFixed(1)} °C สูงกว่าเกณฑ์ความปลอดภัย (${targets.tempMin} - ${targets.tempMax} °C)`,
+            title: '⚡ แรงดันไฟฟ้าสูงเกินกำหนด!',
+            desc: `แรงดันไฟฟ้าปัจจุบัน ${v.toFixed(1)} V สูงกว่าเกณฑ์ (${targets.voltageMin} - ${targets.voltageMax} V)`,
             type: 'warning',
-            meta: { metric: 'temp', val: t }
+            meta: { metric: 'voltage', val: v }
           });
-          lastAlertTimes.temp = now;
-        } else if (t < targets.tempMin) {
+          lastAlertTimes.voltage = now;
+        } else if (v > 0 && v < targets.voltageMin) {
           this.addNotif({
-            title: '❄️ อุณหภูมิต่ำกว่ากำหนด!',
-            desc: `อุณหภูมิปัจจุบัน ${t.toFixed(1)} °C ต่ำกว่าเกณฑ์ความปลอดภัย (${targets.tempMin} - ${targets.tempMax} °C)`,
+            title: '⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!',
+            desc: `แรงดันไฟฟ้าปัจจุบัน ${v.toFixed(1)} V ต่ำกว่าเกณฑ์ (${targets.voltageMin} - ${targets.voltageMax} V)`,
             type: 'warning',
-            meta: { metric: 'temp', val: t }
+            meta: { metric: 'voltage', val: v }
           });
-          lastAlertTimes.temp = now;
+          lastAlertTimes.voltage = now;
         }
       }
 
-      if (now - lastAlertTimes.humid > COOLDOWN_MS) {
-        if (h < targets.humidMin) {
-          this.addNotif({
-            title: '💧 ความชื้นในอากาศต่ำเกินไป!',
-            desc: `ความชื้นปัจจุบัน ${h.toFixed(1)} % ต่ำกว่าเกณฑ์ที่กำหนด (${targets.humidMin} - ${targets.humidMax} %) แนะนำเปิดหัวพ่นหมอก`,
-            type: 'warning',
-            meta: { metric: 'humid', val: h }
-          });
-          lastAlertTimes.humid = now;
-        } else if (h > targets.humidMax) {
-          this.addNotif({
-            title: '🌧️ ความชื้นในอากาศสูงเกินไป!',
-            desc: `ความชื้นปัจจุบัน ${h.toFixed(1)} % สูงกว่าเกณฑ์ที่กำหนด (${targets.humidMin} - ${targets.humidMax} %) แนะนำเปิดพัดลมระบายอากาศ`,
-            type: 'warning',
-            meta: { metric: 'humid', val: h }
-          });
-          lastAlertTimes.humid = now;
-        }
+      if (now - lastAlertTimes.current > COOLDOWN_MS && a > targets.currentMax) {
+        this.addNotif({
+          title: '🔥 กระแสไฟฟ้าเกินพิกัด!',
+          desc: `กระแสไฟฟ้าปัจจุบัน ${a.toFixed(3)} A สูงกว่าเกณฑ์ (≤ ${targets.currentMax} A)`,
+          type: 'warning',
+          meta: { metric: 'current', val: a }
+        });
+        lastAlertTimes.current = now;
       }
 
-      if (c && now - lastAlertTimes.co2 > COOLDOWN_MS && c > targets.co2Max) {
+      if (now - lastAlertTimes.power > COOLDOWN_MS && w > targets.powerMax) {
         this.addNotif({
-          title: '⚠️ ปริมาณก๊าซ CO₂ สูงเกินเกณฑ์!',
-          desc: `ระดับคาร์บอนไดออกไซด์ ${c} ppm สูงกว่าเกณฑ์ความปลอดภัย (< ${targets.co2Max} ppm) ควรระบายอากาศ`,
+          title: '🚨 กำลังไฟฟ้าเกินโหลด (Overload)!',
+          desc: `กำลังไฟฟ้า ${w.toFixed(1)} W เกินพิกัด (≤ ${targets.powerMax} W) แนะนำปิดอุปกรณ์บางส่วน`,
           type: 'warning',
-          meta: { metric: 'co2', val: c }
+          meta: { metric: 'power', val: w }
         });
-        lastAlertTimes.co2 = now;
+        lastAlertTimes.power = now;
       }
 
-      if (l !== null && l !== undefined && now - lastAlertTimes.lux > COOLDOWN_MS && l < targets.luxMin) {
+      if (hz > 0 && now - lastAlertTimes.frequency > COOLDOWN_MS && (hz < targets.freqMin || hz > targets.freqMax)) {
         this.addNotif({
-          title: '💡 ระดับแสงสว่างต่ำกว่าเกณฑ์!',
-          desc: `ความสว่างปัจจุบัน ${l} lux ต่ำกว่าเกณฑ์มาตรฐาน (${targets.luxMin} - ${targets.luxMax} lux)`,
+          title: '〰️ ความถี่ไฟฟ้าผิดปกติ!',
+          desc: `ความถี่ไฟฟ้าปัจจุบัน ${hz.toFixed(1)} Hz อยู่นอกช่วง (${targets.freqMin} - ${targets.freqMax} Hz)`,
           type: 'warning',
-          meta: { metric: 'lux', val: l }
+          meta: { metric: 'frequency', val: hz }
         });
-        lastAlertTimes.lux = now;
+        lastAlertTimes.frequency = now;
+      }
+
+      if (w > 50 && pf > 0 && now - lastAlertTimes.pf > COOLDOWN_MS && pf < targets.pfMin) {
+        this.addNotif({
+          title: '📉 Power Factor ต่ำผิดปกติ!',
+          desc: `ค่า PF ลดลงเหลือ ${pf.toFixed(2)} ต่ำกว่าเกณฑ์ (≥ ${targets.pfMin})`,
+          type: 'warning',
+          meta: { metric: 'pf', val: pf }
+        });
+        lastAlertTimes.pf = now;
+      }
+
+      if (targets.energyMax > 0 && kwh >= targets.energyMax && now - lastAlertTimes.energy > COOLDOWN_MS) {
+        this.addNotif({
+          title: '💰 พลังงานสะสมถึงเป้าหมาย!',
+          desc: `ใช้พลังงานสะสมแล้ว ${kwh.toFixed(3)} kWh (ประมาณ ${(kwh * (targets.tariffRate || 4.2)).toFixed(2)} บาท)`,
+          type: 'warning',
+          meta: { metric: 'energy', val: kwh }
+        });
+        lastAlertTimes.energy = now;
       }
     },
 

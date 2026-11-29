@@ -4,34 +4,60 @@ const path = require('path');
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
+const DEFAULT_TARGETS = {
+  voltageMin: 200,
+  voltageMax: 245,
+  currentMax: 10.0,
+  powerMax: 2200,
+  energyMax: 100.0,
+  freqMin: 49.0,
+  freqMax: 51.0,
+  pfMin: 0.70,
+  tariffRate: 4.20
+};
+
+const DEFAULT_RELAY_NAMES = {
+  relay1: 'อุปกรณ์ช่องที่ 1',
+  relay2: 'อุปกรณ์ช่องที่ 2',
+  relay3: 'อุปกรณ์ช่องที่ 3',
+  relay4: 'อุปกรณ์ช่องที่ 4'
+};
+
 const DEFAULT_DB = {
   device: {
-    id: 'esp32-zone1',
-    name: 'ตู้ควบคุมและเซนเซอร์ IoT',
+    id: 'esp32-power-01',
+    name: 'บอร์ดวัดพลังงานไฟฟ้า ESP32 + PZEM-004T',
     lastSeen: null,
-    ip: null
+    ip: null,
+    rssi: null,
+    uptime_sec: 0
   },
   telemetry: {
-    temp: null,
-    humid: null,
-    co2: null,
-    lux: null,
+    voltage: null,
+    current: null,
+    power: null,
+    energy: null,
+    frequency: null,
+    pf: null,
+    pzem_valid: false,
+    rssi: null,
+    uptime_sec: 0,
     timestamp: null
   },
   relays: {
-    fogger: false,
-    fan: false,
-    light: false,
-    curtain: false
+    relay1: false,
+    relay2: false,
+    relay3: false,
+    relay4: false
   },
-  targets: {
-    tempMin: 24,
-    tempMax: 28,
-    humidMin: 80,
-    humidMax: 90,
-    co2Max: 1000,
-    luxMin: 200,
-    luxMax: 1000
+  relayNames: { ...DEFAULT_RELAY_NAMES },
+  targets: { ...DEFAULT_TARGETS },
+  github: {
+    enabled: true,
+    owner: 'smart-iot-Th',
+    repo: 'Server-ESP32',
+    branch: 'main',
+    path: 'data/state.json'
   },
   history: [],
   vapidKeys: {
@@ -43,44 +69,18 @@ const DEFAULT_DB = {
       appId: 'default',
       name: 'แจ้งเตือนทั่วไป (Default)',
       icon: '🔔',
-      color: '#6366f1',
+      color: '#06b6d4',
       createdAt: '2026-11-09T16:34:39.364Z'
     },
     {
       appId: 'my-webapp',
-      name: 'Web App ของฉัน',
-      icon: '🚀',
-      color: '#10b981',
-      createdAt: '2026-11-09T16:34:39.365Z'
-    },
-    {
-      appId: 'tas01-01',
-      name: 'Tas01',
+      name: 'Smart Power IoT',
       icon: '⚡',
-      color: '#e23232',
-      description: '',
-      createdAt: '2026-11-11T04:27:18.033Z'
+      color: '#0ea5e9',
+      createdAt: '2026-11-09T16:34:39.365Z'
     }
   ],
-  subscriptions: [
-    {
-      id: '99fbb8b3-ed1f-4e79-ab05-9074626165a6',
-      subscription: {
-        endpoint: 'https://web.push.apple.com/QI28pw4PY0dz4-YWEdmlSDlQggNMFPiw60JvzUb8mPWKrHARGyaKE4el36ipMRunCfmMUBGH8o-gojQerhvpFf7CWYeW5CXavZXZ_NVu4I1iZGhoXaRUUPO6HB75EUAx8qO6jMFogucb_hTATbwon6bJ3oULSvnpOAHdnMXOke4',
-        keys: {
-          p256dh: 'BCS6rLfx8b8OFDiVovjnrcPZiHySOwG6zC4GgL0l5l4OGTK7-63zNep_bYmZJ4LxEOPScQ32xlJEvN2mGh89zjA',
-          auth: 'BZDC1Cq9Bxxvrw3vDTKdHg'
-        }
-      },
-      appId: '*',
-      userId: 'all',
-      deviceName: '📱 iPhone (iOS) I13',
-      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Mobile/15E148 Safari/604.1',
-      enabled: true,
-      updatedAt: '2026-11-11T05:41:07.031Z',
-      createdAt: '2026-11-11T03:49:05.056Z'
-    }
-  ],
+  subscriptions: [],
   messages: []
 };
 
@@ -98,6 +98,7 @@ function readDb() {
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw);
+
     if (!parsed.vapidKeys || !parsed.vapidKeys.publicKey) {
       parsed.vapidKeys = { ...DEFAULT_DB.vapidKeys };
     }
@@ -105,10 +106,28 @@ function readDb() {
       parsed.apps = [...DEFAULT_DB.apps];
     }
     if (!Array.isArray(parsed.subscriptions)) {
-      parsed.subscriptions = [...DEFAULT_DB.subscriptions];
+      parsed.subscriptions = [];
     }
     if (!Array.isArray(parsed.messages)) {
       parsed.messages = [];
+    }
+    if (!parsed.telemetry || parsed.telemetry.voltage === undefined) {
+      parsed.telemetry = { ...DEFAULT_DB.telemetry };
+    }
+    if (!parsed.relays || parsed.relays.relay1 === undefined) {
+      parsed.relays = { ...DEFAULT_DB.relays };
+    }
+    if (!parsed.relayNames) {
+      parsed.relayNames = { ...DEFAULT_RELAY_NAMES };
+    }
+    if (!parsed.targets || parsed.targets.voltageMin === undefined) {
+      parsed.targets = { ...DEFAULT_TARGETS };
+    }
+    if (!parsed.github) {
+      parsed.github = { ...DEFAULT_DB.github };
+    }
+    if (!Array.isArray(parsed.history)) {
+      parsed.history = [];
     }
     return parsed;
   } catch (err) {
@@ -125,6 +144,7 @@ function writeDb(data) {
 module.exports = {
   readDb,
   writeDb,
-  DB_FILE
+  DB_FILE,
+  DEFAULT_TARGETS,
+  DEFAULT_RELAY_NAMES
 };
-
