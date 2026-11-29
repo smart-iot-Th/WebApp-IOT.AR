@@ -1168,13 +1168,33 @@ window.showSettingsView = function(viewName) {
   if (viewName === 'schedule') renderScheduleList();
 };
 
-// --- SCHEDULE MANAGER ---
-let activeScheduleCategory = 'relay1';
-let schedules = [
+// --- SCHEDULE MANAGER (Persisted in localStorage) ---
+const STORAGE_SCHEDULES_KEY = 'smartpower_schedules_v1';
+const DEFAULT_SCHEDULES = [
   { id: 1, category: 'relay1', time: '08:00 - 17:00', days: 'ทุกวัน', active: true },
   { id: 2, category: 'relay2', time: '18:00 - 23:00', days: 'ทุกวัน', active: true },
   { id: 3, category: 'relay3', time: '18:00 - 06:00', days: 'ทุกวัน', active: true }
 ];
+
+function loadSavedSchedules() {
+  try {
+    const raw = localStorage.getItem(STORAGE_SCHEDULES_KEY);
+    if (!raw) return [...DEFAULT_SCHEDULES];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [...DEFAULT_SCHEDULES];
+  } catch (_) {
+    return [...DEFAULT_SCHEDULES];
+  }
+}
+
+function saveSchedulesToStorage(list) {
+  try {
+    localStorage.setItem(STORAGE_SCHEDULES_KEY, JSON.stringify(list));
+  } catch (_) {}
+}
+
+let activeScheduleCategory = 'relay1';
+let schedules = loadSavedSchedules();
 
 window.selectScheduleCategory = function(cat) {
   activeScheduleCategory = cat;
@@ -1200,11 +1220,12 @@ function renderScheduleList() {
           <div class="schedule-days-text">${item.days}</div>
         </div>
       </div>
-      <div class="schedule-item-right">
+      <div class="schedule-item-right" style="display:flex;align-items:center;gap:10px;">
         <label class="switch">
           <input type="checkbox" ${item.active ? 'checked' : ''} onchange="toggleScheduleActive(${item.id}, this.checked)">
           <span class="slider"></span>
         </label>
+        <button type="button" class="notif-delete-btn" onclick="deleteScheduleItem(${item.id})" title="ลบตารางเวลา">ลบ</button>
       </div>
     </div>
   `).join('');
@@ -1212,7 +1233,17 @@ function renderScheduleList() {
 
 window.toggleScheduleActive = function(id, isActive) {
   const item = schedules.find(s => s.id === id);
-  if (item) item.active = isActive;
+  if (item) {
+    item.active = isActive;
+    saveSchedulesToStorage(schedules);
+  }
+};
+
+window.deleteScheduleItem = function(id) {
+  schedules = schedules.filter(s => s.id !== id);
+  saveSchedulesToStorage(schedules);
+  renderScheduleList();
+  showPowerToast('ลบตารางเวลาแล้ว', 'info');
 };
 
 window.openAddScheduleModal = function() {
@@ -1234,8 +1265,28 @@ window.handleSaveSchedule = function(e) {
   const start = document.getElementById('scheduleStartTime').value || '08:00';
   const end = document.getElementById('scheduleEndTime').value || '17:00';
   schedules.push({ id: Date.now(), category: cat, time: `${start} - ${end}`, days: 'ทุกวัน', active: true });
+  saveSchedulesToStorage(schedules);
   closeAddScheduleModal();
   selectScheduleCategory(cat);
+  showPowerToast('✅ เพิ่มตารางเวลาเรียบร้อยแล้ว', 'success');
+};
+
+window.promptRenameRelay = async function(key) {
+  const names = FarmStorage.getRelayNames();
+  const current = names[key] || key;
+  const next = prompt(`ตั้งชื่อใหม่สำหรับ ${key.toUpperCase()}:`, current);
+  if (!next || !next.trim()) return;
+  const updated = FarmStorage.setRelayNames({ [key]: next.trim() });
+  syncRelayUI(FarmStorage.getDevices(), updated);
+  showPowerToast(`✅ เปลี่ยนชื่อเป็น "${next.trim()}" แล้ว`, 'success');
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relayNames: { [key]: next.trim() } })
+    });
+  } catch (_) {}
 };
 
 // --- THRESHOLD MODAL ---
@@ -1307,6 +1358,23 @@ window.handleSaveFirebaseUrl = function() {
   }
   if (window.IoTFirebase) {
     window.IoTFirebase.saveUrl(url);
-    alert('บันทึกการตั้งค่า Firebase เรียบร้อยแล้ว! ✅');
+    window.IoTFirebase.updateBadgeUI();
+    document.getElementById('firebaseGuideModal').style.display = 'none';
+    showPowerToast(url ? '✅ บันทึกการตั้งค่า Firebase แล้ว' : '⚪ ปิดการเชื่อมต่อ Firebase แล้ว', 'info');
   }
+};
+
+window.handleClearFirebaseUrl = function() {
+  const input = document.getElementById('firebaseDbUrlInput');
+  if (input) input.value = '';
+  if (window.IoTFirebase) {
+    window.IoTFirebase.saveUrl('');
+    if (window.IoTFirebase._pollTimer) {
+      clearInterval(window.IoTFirebase._pollTimer);
+      window.IoTFirebase._pollTimer = null;
+    }
+    window.IoTFirebase.updateBadgeUI();
+  }
+  document.getElementById('firebaseGuideModal').style.display = 'none';
+  showPowerToast('⚪ ล้างค่า Firebase เรียบร้อยแล้ว', 'info');
 };

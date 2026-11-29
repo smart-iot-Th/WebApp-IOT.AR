@@ -15,20 +15,27 @@
   const STORAGE_HUB_URL_KEY = 'iot_notifyhub_url_v3';
   const STORAGE_APP_ID_KEY = 'iot_notifyhub_appid';
   const CLOUD_RENDER_HUB = 'https://webapp-iot-ar.onrender.com';
+  const STORAGE_CACHED_HUB_KEY = 'smartpower_cached_hub_v1';
+  const GITHUB_API_STATE_URL = 'https://api.github.com/repos/smart-iot-Th/Server-ESP32/contents/data/state.json';
+  const GITHUB_RAW_STATE_URL = 'https://raw.githubusercontent.com/smart-iot-Th/Server-ESP32/main/data/state.json';
 
   let currentAdminData = null;
+  let discoveredTunnelUrl = localStorage.getItem(STORAGE_CACHED_HUB_KEY) || '';
   let pollInterval = null;
   let activeTab = 'overview';
 
   function getHubBaseUrl() {
+    const host = window.location.hostname;
     if (
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
-      window.location.port === '3000'
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.trycloudflare.com') ||
+      host.endsWith('.onrender.com')
     ) {
       return window.location.origin;
     }
-    if (window.location.origin.includes('onrender.com')) {
-      return window.location.origin;
+    if (discoveredTunnelUrl && discoveredTunnelUrl.startsWith('https://')) {
+      return discoveredTunnelUrl;
     }
     return CLOUD_RENDER_HUB;
   }
@@ -140,10 +147,51 @@
   // ============================================================
   async function fetchStatus() {
     try {
-      const url = resolveApiUrl('/api/status?appId=*');
-      const res = await fetch(url, { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
+      let url = resolveApiUrl('/api/status?appId=*');
+      let res = await fetch(url, { cache: 'no-store' }).catch(() => null);
+
+      if ((!res || !res.ok) && discoveredTunnelUrl) {
+        discoveredTunnelUrl = '';
+        localStorage.removeItem(STORAGE_CACHED_HUB_KEY);
+        res = await fetch(`${CLOUD_RENDER_HUB}/api/status?appId=*`, { cache: 'no-store' }).catch(() => null);
+      }
+
+      if (res && res.ok) {
+        let data = await res.json();
+        const advHub = data.relays && data.relays._hubUrl ? String(data.relays._hubUrl).replace(/\/+$/, '') : '';
+        if (advHub && advHub.startsWith('https://') && advHub !== discoveredTunnelUrl && !window.location.origin.includes(advHub)) {
+          try {
+            const tunRes = await fetch(`${advHub}/api/status?appId=*`, { cache: 'no-store' });
+            if (tunRes.ok) {
+              discoveredTunnelUrl = advHub;
+              localStorage.setItem(STORAGE_CACHED_HUB_KEY, advHub);
+              data = await tunRes.json();
+            }
+          } catch (_) {}
+        }
+
+        // Merge live GitHub Cloud PZEM data if Render fallback has no live board data
+        if (!data.github || !data.online) {
+          try {
+            const ghRes = await fetch(`${GITHUB_RAW_STATE_URL}?t=${Math.floor(Date.now() / 15000)}`, { cache: 'no-store' });
+            if (ghRes.ok) {
+              const gh = await ghRes.json();
+              if (gh && gh.telemetry) {
+                const lastMs = gh.telemetry.last_seen ? new Date(gh.telemetry.last_seen).getTime() : Date.now();
+                const secAgo = Math.max(0, Math.round((Date.now() - lastMs) / 1000));
+                data.online = secAgo < 180;
+                data.secondsAgo = secAgo;
+                data.lastSeen = lastMs;
+                data.device = { id: 'esp32-relay-x4', name: 'บอร์ด ESP32 Relay + PZEM-004T', ip: gh.telemetry.ip_address };
+                data.telemetry = gh.telemetry;
+                if (gh.commands) {
+                  data.relays = { ...data.relays, relay1: !!gh.commands.relay1, relay2: !!gh.commands.relay2, relay3: !!gh.commands.relay3, relay4: !!gh.commands.relay4 };
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
         currentAdminData = data;
         await renderAdminData(data);
         updateTopPill(true);
@@ -660,7 +708,11 @@
   // ============================================================
   window.updateSimLabel = function (metric, val, unit) {
     const el = document.getElementById(`simVal${metric.charAt(0).toUpperCase() + metric.slice(1)}`);
-    if (el) el.textContent = `${Number(val).toFixed(metric === 'temp' || metric === 'humid' ? 1 : 0)} ${unit}`;
+    if (!el) return;
+    let dec = 1;
+    if (metric === 'current' || metric === 'energy') dec = 3;
+    else if (metric === 'pf') dec = 2;
+    el.textContent = unit ? `${Number(val).toFixed(dec)} ${unit}` : `${Number(val).toFixed(dec)}`;
   };
 
   window.applySimPreset = function (type) {

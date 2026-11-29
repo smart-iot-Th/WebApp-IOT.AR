@@ -1,16 +1,18 @@
 {
-  "name": "iot-webapp",
-  "version": "1.0.0",
-  "description": "IoT WebApp - Smart Connected Devices Mobile PWA",
+  "name": "smart-power-iot",
+  "version": "2.0.0",
+  "description": "Smart Power IoT (PZEM-004T) - 3-Way Ecosystem Mobile PWA & Web Push Notification Server",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js"
   },
   "keywords": [
+    "esp32",
+    "pzem-004t",
+    "power-monitor",
     "pwa",
-    "standalone",
-    "mobile-web-app"
+    "web-push"
   ],
   "author": "",
   "license": "MIT",

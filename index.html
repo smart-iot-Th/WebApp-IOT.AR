@@ -272,8 +272,8 @@
           <div class="control-item">
             <div class="control-item-left">
               <div class="control-icon-box" style="color: var(--curr-color);">⚡</div>
-              <div>
-                <div class="control-label" id="labelRelay1">อุปกรณ์ช่องที่ 1</div>
+              <div onclick="promptRenameRelay('relay1')" style="cursor:pointer;" title="แตะเพื่อเปลี่ยนชื่อ">
+                <div class="control-label"><span id="labelRelay1">อุปกรณ์ช่องที่ 1</span> <small style="opacity:0.55;font-size:0.75rem;">✏️</small></div>
                 <div class="schedule-days-text" style="font-size:0.75rem;">Relay Channel 1 • <span id="badge-relay1">ปิด</span></div>
               </div>
             </div>
@@ -286,8 +286,8 @@
           <div class="control-item">
             <div class="control-item-left">
               <div class="control-icon-box" style="color: var(--volt-color);">🔌</div>
-              <div>
-                <div class="control-label" id="labelRelay2">อุปกรณ์ช่องที่ 2</div>
+              <div onclick="promptRenameRelay('relay2')" style="cursor:pointer;" title="แตะเพื่อเปลี่ยนชื่อ">
+                <div class="control-label"><span id="labelRelay2">อุปกรณ์ช่องที่ 2</span> <small style="opacity:0.55;font-size:0.75rem;">✏️</small></div>
                 <div class="schedule-days-text" style="font-size:0.75rem;">Relay Channel 2 • <span id="badge-relay2">ปิด</span></div>
               </div>
             </div>
@@ -300,8 +300,8 @@
           <div class="control-item">
             <div class="control-item-left">
               <div class="control-icon-box" style="color: var(--energy-color);">💡</div>
-              <div>
-                <div class="control-label" id="labelRelay3">อุปกรณ์ช่องที่ 3</div>
+              <div onclick="promptRenameRelay('relay3')" style="cursor:pointer;" title="แตะเพื่อเปลี่ยนชื่อ">
+                <div class="control-label"><span id="labelRelay3">อุปกรณ์ช่องที่ 3</span> <small style="opacity:0.55;font-size:0.75rem;">✏️</small></div>
                 <div class="schedule-days-text" style="font-size:0.75rem;">Relay Channel 3 • <span id="badge-relay3">ปิด</span></div>
               </div>
             </div>
@@ -314,8 +314,8 @@
           <div class="control-item">
             <div class="control-item-left">
               <div class="control-icon-box" style="color: var(--freq-color);">🔋</div>
-              <div>
-                <div class="control-label" id="labelRelay4">อุปกรณ์ช่องที่ 4</div>
+              <div onclick="promptRenameRelay('relay4')" style="cursor:pointer;" title="แตะเพื่อเปลี่ยนชื่อ">
+                <div class="control-label"><span id="labelRelay4">อุปกรณ์ช่องที่ 4</span> <small style="opacity:0.55;font-size:0.75rem;">✏️</small></div>
                 <div class="schedule-days-text" style="font-size:0.75rem;">Relay Channel 4 • <span id="badge-relay4">ปิด</span></div>
               </div>
             </div>
@@ -889,17 +889,20 @@
         ใส่ URL ของ Firebase Realtime Database (ถ้าใช้งานควบคู่กับ Render Cloud / GitHub Cloud)
       </p>
       <input type="url" id="firebaseDbUrlInput" class="modal-input" placeholder="https://your-project-default-rtdb.firebaseio.com">
-      <button type="button" class="btn-save-primary" style="margin-top:12px;" onclick="handleSaveFirebaseUrl()">บันทึกการเชื่อมต่อ</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;">
+        <button type="button" class="btn-logout" style="margin-top:0;padding:12px;" onclick="handleClearFirebaseUrl()">ล้างค่า / ปิด</button>
+        <button type="button" class="btn-save-primary" style="margin-top:0;padding:12px;" onclick="handleSaveFirebaseUrl()">บันทึก</button>
+      </div>
     </div>
   </div>
 
   <!-- Scripts (Preserving NotifyModel + Push + Storage + Firebase + App) -->
-  <script src="sdk/notify-model.js?v=5.6"></script>
-  <script src="js/storage.js?v=5.6"></script>
-  <script src="js/pwa.js?v=5.6"></script>
-  <script src="js/firebase-sync.js?v=5.6"></script>
-  <script src="js/notification.js?v=5.6"></script>
-  <script src="js/app.js?v=5.6"></script>
+  <script src="sdk/notify-model.js?v=5.7"></script>
+  <script src="js/storage.js?v=5.7"></script>
+  <script src="js/pwa.js?v=5.7"></script>
+  <script src="js/firebase-sync.js?v=5.7"></script>
+  <script src="js/notification.js?v=5.7"></script>
+  <script src="js/app.js?v=5.7"></script>
 </body>
 
 </html>

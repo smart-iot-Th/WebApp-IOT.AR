@@ -1,69 +1,42 @@
-# IoT WebApp (Smart Connected Devices Dashboard)
+# ⚡ Smart Power IoT (PZEM-004T) — Mobile PWA & 3-Way Ecosystem
 
-เว็บแอปพลิเคชันระบบควบคุมและติดตามอุปกรณ์อัจฉริยะ **IoT WebApp** แบบ **Progressive Web App (PWA)** ดีไซน์ธีม Sky Blue & Royal Blue สุดพรีเมียม รองรับการเปิดใช้งานแบบ **เต็มจอ 100% (Standalone Mode) ไร้แถบ URL หรือกรอบเบราว์เซอร์ด้านบน** เมื่อเพิ่มลงในหน้าจอโฮมของโทรศัพท์มือถือ พร้อมบล็อกฟังก์ชันพร้อมเชื่อมต่ออุปกรณ์จริงในอนาคต
-
----
-
-## 🌟 โครงสร้างหน้าจอและฟังก์ชันการทำงาน
-
-1. **หน้าเข้าสู่ระบบ (Login Screen):**
-   - ภาพประกอบสมาร์ตโฮมและเครือข่ายอุปกรณ์ IoT เชื่อมต่อไร้สาย
-   - ฟอร์มเข้าสู่ระบบ (อีเมล/ชื่อผู้ใช้, รหัสผ่าน พร้อมปุ่มเปิด-ปิดตาดูรหัส)
-   - ตัวเลือก "จำฉันไว้" และลิงก์ลืมรหัสผ่าน
-   - ปุ่มเข้าสู่ระบบแบบ Guest Instant Login และปุ่ม "เข้าสู่ระบบด้วย Google"
-2. **หน้าแรก (Home Dashboard):**
-   - แบนเนอร์ภาพรวมเครือข่ายอุปกรณ์ IoT พร้อมสถานะ "เชื่อมต่อระบบปกติ"
-   - บล็อกแสดงค่าสภาพแวดล้อม 4 เซนเซอร์แบบ 2x2 Grid (อุณหภูมิ, ความชื้น, CO₂, แสงสว่าง)
-3. **ควบคุม (Control System):**
-   - สลับโหมดการทำงาน: อัตโนมัติ / กำหนดเอง
-   - แผงสวิตช์เปิด-ปิดอุปกรณ์ (หัวพ่นหมอก, พัดลมระบายอากาศ, ไฟส่องสว่าง, ม่านระบาย)
-   - ลิงก์ฟังก์ชันตั้งเวลา (Timer Schedule) และปุ่มบันทึกการตั้งค่า
-4. **กราฟ (Sensor Graphs & Data):**
-   - ตัวกรองช่วงเวลา: 24 ชม. / 7 วัน / 30 วัน
-   - กราฟเส้น Area Chart แสดงแนวโน้มอุณหภูมิ, ความชื้น และแสงสว่าง
-5. **แจ้งเตือน (Notifications & Alerts):**
-   - รายการแจ้งเตือนตามเหตุการณ์จริง
-6. **ตั้งค่า (Settings & Modular Blocks):**
-   - **หน้าตั้งค่าหลัก:** บล็อกกำหนดค่ามาตรฐาน (อุณหภูมิ, ความชื้น, แสง, CO₂) ปรับแต่งได้ทันทีผ่าน Modal Popup
-   - **สถานะอุปกรณ์ (Device Status):** ตรวจสอบสถานะการเชื่อมต่ออุปกรณ์ 5 ตัว (เซนเซอร์, หัวพ่นหมอก, พัดลม, ไฟ LED, ตู้ควบคุม IoT) พร้อมไฟสถานะออนไลน์
-   - **ตั้งเวลาอัตโนมัติ (Automation / Schedule):** กรองหมวดหมู่ (พ่นหมอก, พัดลม, ไฟส่องสว่าง), สวิตช์เปิด-ปิด และปุ่มเพิ่มตารางเวลาใหม่
-   - **ข้อมูลผู้ใช้งาน (User Profile):** ข้อมูลโปรไฟล์ผู้ดูแลระบบ IoT, แก้ไขข้อมูล, เปลี่ยนรหัสผ่าน, เลือกภาษา และปุ่มออกจากระบบ (Logout) กลับสู่หน้า Login
+เว็บแอปพลิเคชันติดตามพลังงานไฟฟ้า **PZEM-004T** และควบคุมสวิตช์โหลด **4 ช่อง (Relay 1–4)** แบบ **Progressive Web App (PWA)** รองรับโหมดเต็มจอ Standalone บน iOS/Android, แจ้งเตือนหน้าจอล็อคด้วย **Web Push (VAPID)**, ซิงค์ระหว่างอุปกรณ์ระดับ **Real-Time SSE (< 50 ms)** และทำงานร่วมกัน 3 ประสานตลอด 24 ชม.
 
 ---
 
-## 📲 วิธีติดตั้งเป็นแอปในมือถือ (ไร้ URL Bar 100%)
+## 🌐 ลิงก์ใช้งานจริง (Production URLs)
 
-### สำหรับ iPhone / iPad (Safari)
-1. เปิดลิงก์เว็บนี้ด้วย **Safari**
-2. กดปุ่ม **แชร์ (Share)** *(ไอคอนสี่เหลี่ยมที่มีลูกศรชี้ขึ้นที่แถบล่าง)*
-3. เลื่อนลงแล้วกด **"เพิ่มไปยังหน้าจอโฮม" (Add to Home Screen)**
-4. กด **"เพิ่ม" (Add)** ที่มุมขวาบน
-
-### สำหรับ Android (Chrome)
-1. เปิดลิงก์เว็บนี้ด้วย **Google Chrome**
-2. แตะปุ่ม **"เพิ่มเป็นไอคอนแอปบนหน้าจอมือถือ"** ในแท็บตั้งค่า หรือกดเมนู 3 จุด (**⋮**)
-3. เลือก **"ติดตั้งแอปพลิเคชัน" (Install app)** หรือ **"เพิ่มลงในหน้าจอหลัก"**
-
----
-
-## 🌐 ลิงก์ใช้งานจริงผ่าน GitHub Pages (Live Production)
-
-เว็บแอปพลิเคชันทำงานและเปิดใช้งานได้ผ่าน **GitHub Pages** เต็มรูปแบบตลอด 24 ชั่วโมง:
-
-* 📱 **หน้าหลักเว็บแอป (Frontend IoT WebApp):**  
+* 📱 **หน้าหลัก Web App (PWA 24 ชม.):**
   👉 **`https://smart-iot-th.github.io/WebApp-IOT.AR/`**
-* 🛠️ **ศูนย์จัดการหลังบ้าน (Admin Control Center):**  
-  👉 **`https://smart-iot-th.github.io/WebApp-IOT.AR/admin.html`**
-* ⚡ **คลาวด์เซิร์ฟเวอร์แจ้งเตือน & ฐานข้อมูล (Cloud Hub):**  
-  👉 `https://webapp-iot-ar.onrender.com`
+* 🛠️ **ศูนย์จัดการหลังบ้าน (Admin Control Center):**
+  👉 **`https://smart-iot-th.github.io/WebApp-IOT.AR/admin.html`** *(รหัสเริ่มต้น: `admin1234`)*
+* 🔌 **ESP32 GitHub Cloud Hub:**
+  👉 **`https://smart-iot-th.github.io/Server-ESP32/`**
+* 💾 **ESP32-S3 IoT Data Server (LAN 24 ชม.):**
+  👉 **`http://192.168.1.200/`**
 
 ---
 
-### ⚙️ ขั้นตอนการเปิดใช้งาน GitHub Pages ใน Repository (ทำเพียงครั้งเดียว)
-1. ไปที่ GitHub Repository: [https://github.com/smart-iot-Th/WebApp-IOT.AR](https://github.com/smart-iot-Th/WebApp-IOT.AR)
-2. คลิกแท็บ **Settings** ด้านบน
-3. แถบเมนูด้านซ้าย เลือก **Pages** (ภายใต้หัวข้อ Code and automation)
-4. ในส่วน **Build and deployment**:
-   - **Source:** เลือก `Deploy from a branch`
-   - **Branch:** เลือก `main` และโฟลเดอร์เลือก `/ (root)`
-5. กดปุ่ม **Save** ระบบจะ Build และเปิดให้ใช้งานที่ `https://smart-iot-th.github.io/WebApp-IOT.AR/` โดยอัตโนมัติ ทุกครั้งที่มีการ `git push` โค้ดใหม่ขึ้น branch `main`
+## 🔗 สถาปัตยกรรม 3 ระบบทำงานร่วมกัน
+
+1. **ESP32 Relay + PZEM-004T (`esp32/esp32_github_client`):**
+   - วัดค่าไฟฟ้าจริง 6 พารามิเตอร์: `Voltage (V)`, `Current (A)`, `Power (W)`, `Energy (kWh)`, `Frequency (Hz)`, `Power Factor (PF)` บนขา `RX=18, TX=19`
+   - ดึงคำสั่ง `Relay 1–4` จาก GitHub Cloud ทุก 2 วินาที และส่ง Telemetry ทุก 45 วินาที
+2. **ESP32-S3 Data Server (`192.168.1.200`):**
+   - ดึงข้อมูลจาก GitHub Cloud บันทึกลงหน่วยความจำ LittleFS ตลอด 24 ชม. และส่งประวัติกราฟเข้า Web App อัตโนมัติ
+3. **Smart Power IoT Web App (`webapp-power` / `WebApp-IOT.AR`):**
+   - **เมื่อเปิด Server บนคอม (`npm start`):** ซิงค์ผ่าน **SSE Real-Time** + **ETag GitHub Poller (2.5s)** + **Cloudflare HTTPS Tunnel Auto-Discovery**
+   - **เมื่อปิดคอมพิวเตอร์:** ทำงานผ่าน **GitHub Pages + Direct GitHub API 24 ชม.** (ตั้งค่า Token ครั้งเดียวในเมนู *ตั้งค่า > โปรไฟล์ & คลาวด์*)
+
+---
+
+## 📂 โครงสร้างไฟล์หลักสำหรับพัฒนาต่อ
+
+| ไฟล์ / โฟลเดอร์ | หน้าที่ |
+|---|---|
+| `index.html` | โครงสร้างหน้าหลัก 5 แท็บ (หน้าแรก, ควบคุม, กราฟ, แจ้งเตือน, ตั้งค่า) |
+| `admin.html` / `js/admin.js` | ศูนย์จัดการหลังบ้าน, ทดสอบยิงแจ้งเตือน, PZEM Simulator, ตั้งเกณฑ์เบรกเกอร์ |
+| `css/style.css`, `css/components.css`, `css/power-ui.css` | ระบบธีม Dark/Light และดีไซน์ UI ทั้งหมด |
+| `js/app.js` | Logic หน้าบ้าน, กราฟ Spline 4 ชุด, SSE Stream, 2-Way Relay Control, เปลี่ยนชื่อรีเลย์, ตารางเวลา |
+| `js/notification.js` / `sdk/notify-model.js` / `sw.js` | ระบบแจ้งเตือน Web Push หน้าจอล็อค, เสียงเตือน, และจัดการรายการอ่าน/ลบถาวร |
+| `server.js` / `src/NotifyEngine.js` / `src/storage.js` | เซิร์ฟเวอร์ Node.js, กฎแจ้งเตือนไฟฟ้าอัตโนมัติ, In-Memory Cache, GitHub & S3 Sync |
