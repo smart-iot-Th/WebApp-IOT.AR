@@ -12,6 +12,8 @@
   'use strict';
 
   const STORAGE_KEY = 'smartfarm_notifs';
+  const DELETED_IDS_KEY = 'smartpower_deleted_notifs_v1';
+  const CLEARED_BEFORE_KEY = 'smartpower_cleared_before_v1';
   const STORAGE_HUB_URL_KEY = 'iot_notifyhub_url_v3';
   const CLOUD_RENDER_HUB = 'https://webapp-iot-ar.onrender.com';
   const DEFAULT_APP_ID = 'my-webapp';
@@ -87,6 +89,41 @@
     } catch (_) {
       return list;
     }
+  }
+
+  function loadDeletedIds() {
+    try {
+      const raw = localStorage.getItem(DELETED_IDS_KEY);
+      if (!raw) return new Set();
+      const arr = JSON.parse(raw);
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function saveDeletedIds(setObj) {
+    try {
+      const arr = Array.from(setObj).slice(-300);
+      localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(arr));
+    } catch (_) {}
+  }
+
+  function getClearedBeforeTs() {
+    try {
+      return Number(localStorage.getItem(CLEARED_BEFORE_KEY) || 0);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function isDismissed(id, rawId, time) {
+    const deleted = loadDeletedIds();
+    if (id && deleted.has(String(id))) return true;
+    if (rawId && (deleted.has(String(rawId)) || deleted.has('hub_' + String(rawId)))) return true;
+    const clearedBefore = getClearedBeforeTs();
+    if (clearedBefore > 0 && time && Number(time) <= clearedBefore) return true;
+    return false;
   }
 
   function escapeHtml(str) {
@@ -235,7 +272,13 @@
     },
 
     deleteItem(id) {
-      const updated = loadNotifs().filter(item => item.id !== id);
+      if (!id) return;
+      const deleted = loadDeletedIds();
+      deleted.add(String(id));
+      deleted.add(String(id).replace(/^hub_/, ''));
+      saveDeletedIds(deleted);
+
+      const updated = loadNotifs().filter(item => String(item.id) !== String(id));
       saveNotifs(updated);
       this.render();
       this.updateBadges();
@@ -243,6 +286,17 @@
 
     clearAll() {
       if (!confirm('คุณต้องการล้างประวัติการแจ้งเตือนทั้งหมดใช่หรือไม่?')) return;
+      const deleted = loadDeletedIds();
+      loadNotifs().forEach(item => {
+        if (item && item.id) {
+          deleted.add(String(item.id));
+          deleted.add(String(item.id).replace(/^hub_/, ''));
+        }
+      });
+      saveDeletedIds(deleted);
+      try {
+        localStorage.setItem(CLEARED_BEFORE_KEY, String(Date.now()));
+      } catch (_) {}
       saveNotifs([]);
       this.render();
       this.updateBadges();
@@ -334,8 +388,10 @@
           ? window.NotifyModel.parseTargetTag(item.desc || '').cleanBody
           : (item.desc || '');
 
+        const safeId = escapeHtml(String(item.id)).replace(/'/g, "\\'");
+
         return `
-          <div class="notif-card ${isUnread ? 'unread' : ''}" onclick="IoTNotification.markAsRead('${item.id}')">
+          <div class="notif-card ${isUnread ? 'unread' : 'read'}" onclick="IoTNotification.markAsRead('${safeId}')">
             <div class="notif-card-header">
               <div class="notif-header-left">
                 <div class="notif-icon-circle ${typeBadgeClass}">
@@ -344,10 +400,11 @@
                 <div class="notif-meta">
                   <span class="notif-type-tag ${typeBadgeClass}">${escapeHtml(typeBadgeLabel)}</span>
                   <span class="notif-time">${timeFormatted}</span>
+                  ${!isUnread ? '<span class="notif-read-pill">อ่านแล้ว</span>' : ''}
                 </div>
               </div>
-              <button class="notif-delete-btn" type="button" onclick="event.stopPropagation(); IoTNotification.deleteItem('${item.id}')" title="ลบรายการนี้">
-                ✕
+              <button class="notif-delete-btn" type="button" onclick="event.stopPropagation(); IoTNotification.deleteItem('${safeId}')" title="ลบข้อความนี้">
+                ลบ
               </button>
             </div>
 
@@ -657,6 +714,10 @@
       for (const item of incoming) {
         // กรองเฉพาะข้อความที่ส่งหาทุกเครื่อง หรือระบุตรงกับเครื่องนี้เท่านั้น
         if (item.targetDeviceId && item.targetDeviceId !== myDeviceId) {
+          continue;
+        }
+        // ข้ามข้อความที่ผู้ใช้กดลบหรือล้างไปแล้ว ไม่ให้เด้งกลับมาอีก
+        if (isDismissed(item.id, item.rawId, item.time)) {
           continue;
         }
 

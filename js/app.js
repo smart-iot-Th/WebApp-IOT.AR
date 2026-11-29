@@ -51,14 +51,14 @@ function showPowerToast(msg, type = 'info') {
   if (!el) {
     el = document.createElement('div');
     el.id = 'powerToastBanner';
-    el.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;padding:10px 16px;border-radius:12px;font-size:0.84rem;font-weight:600;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,0.4);max-width:90vw;text-align:center;transition:opacity 0.25s ease;pointer-events:none;';
+    el.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top, 0px) + 64px);left:50%;transform:translateX(-50%);z-index:9999;padding:10px 18px;border-radius:999px;font-size:0.84rem;font-weight:600;color:#fff;box-shadow:0 10px 28px rgba(0,0,0,0.42);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.18);max-width:88vw;width:max-content;text-align:center;transition:opacity 0.25s ease, transform 0.25s ease;pointer-events:none;opacity:0;';
     document.body.appendChild(el);
   }
-  el.style.background = type === 'success' ? 'rgba(16, 185, 129, 0.95)' : (type === 'error' ? 'rgba(239, 68, 68, 0.95)' : 'rgba(14, 165, 233, 0.95)');
+  el.style.background = type === 'success' ? 'rgba(16, 185, 129, 0.92)' : (type === 'error' ? 'rgba(239, 68, 68, 0.92)' : 'rgba(14, 165, 233, 0.92)');
   el.textContent = msg;
   el.style.opacity = '1';
   clearTimeout(window.__powerToastTimer);
-  window.__powerToastTimer = setTimeout(() => { el.style.opacity = '0'; }, 3200);
+  window.__powerToastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2800);
 }
 
 async function updateGithubTokenStatusUI(verifyLive = false) {
@@ -988,9 +988,10 @@ function updateEsp32UI(data, opts = {}) {
     const maxPower = Number(targets.powerMax || 2200);
     const syncTag = sseConnected ? '⚡ Live' : `${data.secondsAgo !== null ? data.secondsAgo + 's' : 'Online'}`;
 
-    if (homeBadge) homeBadge.className = 'banner-status-badge';
-    if (homeDot) homeDot.className = 'banner-status-dot';
-    if (homeText) homeText.textContent = `ออนไลน์ (${syncTag})`;
+    if (homeBadge) {
+      homeBadge.className = 'hero-conn-icon online';
+      homeBadge.title = `เชื่อมต่อออนไลน์ (${syncTag})`;
+    }
 
     if (bridgeDot) bridgeDot.className = 'esp32-bridge-dot';
     if (bridgeTitle) bridgeTitle.textContent = 'สถานะ ESP32 + PZEM-004T: ออนไลน์';
@@ -1058,9 +1059,10 @@ function updateEsp32UI(data, opts = {}) {
       if (sensorBadge) { sensorBadge.className = 'device-card-badge offline'; sensorBadge.textContent = 'รอค่า PZEM'; }
     }
   } else {
-    if (homeBadge) homeBadge.className = 'banner-status-badge offline';
-    if (homeDot) homeDot.className = 'banner-status-dot offline';
-    if (homeText) homeText.textContent = 'ออฟไลน์ (รอสัญญาณ)';
+    if (homeBadge) {
+      homeBadge.className = 'hero-conn-icon offline';
+      homeBadge.title = 'ออฟไลน์ (รอสัญญาณ)';
+    }
 
     if (heroPowerEl) heroPowerEl.innerHTML = `-- <small>W</small>`;
     if (heroCostEl) heroCostEl.textContent = '฿0.00';
