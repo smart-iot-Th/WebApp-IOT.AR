@@ -29,28 +29,67 @@ let modeHoldUntil = 0;
 
 const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
+function sanitizeGithubToken(raw) {
+  if (!raw) return '';
+  let s = String(raw).trim();
+  const patMatch = s.match(/(github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+)/);
+  if (patMatch) return patMatch[1];
+  return s.replace(/^["'`\s]+|["'`\s]+$/g, '');
+}
+
 function getSavedGithubToken() {
-  return (localStorage.getItem(STORAGE_GH_TOKEN_KEY) || '').trim();
-}
-
-function getCachedHubUrl() {
-  return (localStorage.getItem(STORAGE_CACHED_HUB_KEY) || '').trim().replace(/\/+$/, '');
-}
-
-function saveCachedHubUrl(url) {
-  if (url && url.startsWith('https://')) {
-    localStorage.setItem(STORAGE_CACHED_HUB_KEY, url.replace(/\/+$/, ''));
-  } else {
-    localStorage.removeItem(STORAGE_CACHED_HUB_KEY);
+  const raw = localStorage.getItem(STORAGE_GH_TOKEN_KEY) || '';
+  const clean = sanitizeGithubToken(raw);
+  if (clean && clean !== raw) {
+    localStorage.setItem(STORAGE_GH_TOKEN_KEY, clean);
   }
+  return clean;
 }
 
-function updateGithubTokenStatusUI() {
+function showPowerToast(msg, type = 'info') {
+  let el = document.getElementById('powerToastBanner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'powerToastBanner';
+    el.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:9999;padding:10px 16px;border-radius:12px;font-size:0.84rem;font-weight:600;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,0.4);max-width:90vw;text-align:center;transition:opacity 0.25s ease;pointer-events:none;';
+    document.body.appendChild(el);
+  }
+  el.style.background = type === 'success' ? 'rgba(16, 185, 129, 0.95)' : (type === 'error' ? 'rgba(239, 68, 68, 0.95)' : 'rgba(14, 165, 233, 0.95)');
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(window.__powerToastTimer);
+  window.__powerToastTimer = setTimeout(() => { el.style.opacity = '0'; }, 3200);
+}
+
+async function updateGithubTokenStatusUI(verifyLive = false) {
   const el = document.getElementById('githubTokenStatus');
   if (!el) return;
-  el.textContent = getSavedGithubToken()
-    ? '🟢 ตั้งค่า Token แล้ว (พร้อมสั่งรีเลย์ตรง 24 ชม.)'
-    : '⚪ ยังไม่ได้ใส่ Token (แตะเพื่อตั้งค่า)';
+  const token = getSavedGithubToken();
+  if (!token) {
+    el.textContent = '⚪ ยังไม่ได้ใส่ Token (แตะเพื่อตั้งค่า)';
+    return;
+  }
+  if (!verifyLive) {
+    el.textContent = '🟡 กำลังตรวจสอบการเชื่อมต่อ GitHub Cloud...';
+  }
+  try {
+    const res = await fetch(`${GITHUB_API_STATE_URL}?ref=main&t=${Date.now()}`, {
+      headers: {
+        'Accept': 'application/vnd.github+json',
+        'Authorization': `Bearer ${token}`
+      },
+      cache: 'no-store'
+    });
+    if (res.ok) {
+      el.textContent = '🟢 เชื่อมต่อ GitHub Cloud สำเร็จ (พร้อมสั่งรีเลย์ 24 ชม.)';
+    } else if (res.status === 401) {
+      el.textContent = '🔴 Token ไม่ถูกต้องหรือหมดอายุ (401) — แตะเพื่อใส่ใหม่';
+    } else {
+      el.textContent = `🟠 GitHub ตอบกลับ HTTP ${res.status} — แตะเพื่อตรวจสอบ`;
+    }
+  } catch (_) {
+    el.textContent = '🟡 บันทึก Token แล้ว (รอสัญญาณอินเทอร์เน็ต)';
+  }
 }
 
 window.openGithubTokenModal = function() {
@@ -60,22 +99,35 @@ window.openGithubTokenModal = function() {
   if (modal) modal.style.display = 'flex';
 };
 
-window.handleSaveGithubToken = function() {
+window.handleSaveGithubToken = async function() {
   const input = document.getElementById('githubTokenInput');
-  const val = (input ? input.value : '').trim();
-  if (val) localStorage.setItem(STORAGE_GH_TOKEN_KEY, val);
+  const clean = sanitizeGithubToken(input ? input.value : '');
+  if (clean) localStorage.setItem(STORAGE_GH_TOKEN_KEY, clean);
   else localStorage.removeItem(STORAGE_GH_TOKEN_KEY);
-  updateGithubTokenStatusUI();
+
   const modal = document.getElementById('githubTokenModal');
   if (modal) modal.style.display = 'none';
-  alert(val ? 'บันทึก GitHub Token เรียบร้อยแล้ว! ✅ พร้อมสั่งรีเลย์ 24 ชม.' : 'ลบ GitHub Token แล้ว');
+
+  if (!clean) {
+    updateGithubTokenStatusUI(false);
+    showPowerToast('ลบ GitHub Token แล้ว', 'info');
+    return;
+  }
+
+  await updateGithubTokenStatusUI(true);
+  const statusTxt = document.getElementById('githubTokenStatus')?.textContent || '';
+  if (statusTxt.includes('🟢')) {
+    showPowerToast('✅ เชื่อมต่อ GitHub Cloud สำเร็จ! สั่งรีเลย์ได้ 24 ชม.', 'success');
+    fetchEsp32Telemetry();
+  } else {
+    showPowerToast('⚠️ Token ใช้ไม่ได้ กรุณาตรวจสอบ Token ใหม่อีกครั้ง', 'error');
+  }
 };
 
 async function fetchDirectGithubState(force = false) {
   const token = getSavedGithubToken();
   const now = Date.now();
 
-  // Protect against 403 rate limits when no token is saved (max once per 45s)
   if (!token && !force && lastDirectGhCached && (now - lastDirectGhFetchAt < 45000)) {
     return lastDirectGhCached;
   }
@@ -90,7 +142,8 @@ async function fetchDirectGithubState(force = false) {
       };
       if (lastDirectGhEtag && !force) headers['If-None-Match'] = lastDirectGhEtag;
 
-      const res = await fetch(`${GITHUB_API_STATE_URL}?ref=main`, { headers, cache: 'no-store' });
+      const url = force ? `${GITHUB_API_STATE_URL}?ref=main&t=${now}` : `${GITHUB_API_STATE_URL}?ref=main`;
+      const res = await fetch(url, { headers, cache: 'no-store' });
       if (res.status === 304 && lastDirectGhCached) {
         return lastDirectGhCached;
       }
@@ -103,8 +156,12 @@ async function fetchDirectGithubState(force = false) {
           lastDirectGhCached = { sha: meta.sha, state: JSON.parse(decoded) };
           return lastDirectGhCached;
         }
+      } else if (force) {
+        return { errorStatus: res.status };
       }
-    } catch (_) {}
+    } catch (e) {
+      if (force) return { errorMessage: e.message };
+    }
   }
 
   // Fallback without token: use raw URL (never hits 60/hr API rate limit)
@@ -120,44 +177,74 @@ async function fetchDirectGithubState(force = false) {
 
 async function pushDirectGithubCommand(relaysObj, modeVal = null, reason = 'SmartPowerPWA') {
   const token = getSavedGithubToken();
-  if (!token) return false;
-  try {
-    const fetched = await fetchDirectGithubState(true);
-    if (!fetched || !fetched.state || !fetched.sha) return false;
-    const state = JSON.parse(JSON.stringify(fetched.state));
-    state.commands = state.commands || {};
-    if (relaysObj) {
-      ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
-        if (relaysObj[k] !== undefined) state.commands[k] = Boolean(relaysObj[k]);
+  if (!token) {
+    return { ok: false, error: 'ยังไม่ได้ตั้งค่า GitHub Token (ไปที่ ตั้งค่า > โปรไฟล์ & คลาวด์)' };
+  }
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const fetched = await fetchDirectGithubState(true);
+      if (fetched && fetched.errorStatus) {
+        return { ok: false, error: `GitHub API ตอบกลับ HTTP ${fetched.errorStatus} (ตรวจสอบ Token)` };
+      }
+      if (!fetched || !fetched.state || !fetched.sha) {
+        return { ok: false, error: 'ไม่สามารถดึง SHA ล่าสุดจาก GitHub Cloud ได้' };
+      }
+
+      const state = JSON.parse(JSON.stringify(fetched.state));
+      state.commands = state.commands || {};
+      if (relaysObj) {
+        ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
+          if (relaysObj[k] !== undefined) state.commands[k] = Boolean(relaysObj[k]);
+        });
+      }
+      if (modeVal) state.commands.mode = modeVal;
+      const nowIso = new Date().toISOString();
+      state.meta = { ...(state.meta || {}), version: '1.1.0', updated_by: reason, updated_at: nowIso };
+      const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(state, null, 2))));
+
+      const putRes = await fetch(GITHUB_API_STATE_URL, {
+        method: 'PUT',
+        headers: {
+          'Accept': 'application/vnd.github+json',
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          message: `${reason}: Update relay commands (${nowIso}) [skip ci] [silent]`,
+          content: encoded,
+          sha: fetched.sha,
+          branch: 'main'
+        })
       });
+
+      if (putRes.ok) {
+        const result = await putRes.json();
+        lastDirectGhCached = { sha: result.content ? result.content.sha : fetched.sha, state };
+        lastDirectGhEtag = null;
+        return { ok: true };
+      }
+      if (putRes.status === 409 && attempt < 3) {
+        await new Promise(r => setTimeout(r, 250));
+        continue;
+      }
+      return { ok: false, error: `GitHub PUT ไม่สำเร็จ (HTTP ${putRes.status})` };
+    } catch (e) {
+      if (attempt === 3) return { ok: false, error: e.message || 'เชื่อมต่อ GitHub ไม่ได้' };
     }
-    if (modeVal) state.commands.mode = modeVal;
-    const nowIso = new Date().toISOString();
-    state.meta = { ...(state.meta || {}), version: '1.1.0', updated_by: reason, updated_at: nowIso };
-    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(state, null, 2))));
-    const putRes = await fetch(GITHUB_API_STATE_URL, {
-      method: 'PUT',
-      headers: {
-        'Accept': 'application/vnd.github+json',
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        message: `${reason}: Update relay commands (${nowIso}) [skip ci] [silent]`,
-        content: encoded,
-        sha: fetched.sha,
-        branch: 'main'
-      })
-    });
-    if (putRes.ok) {
-      const result = await putRes.json();
-      lastDirectGhCached = { sha: result.content ? result.content.sha : fetched.sha, state };
-      lastDirectGhEtag = null;
-      return true;
-    }
-    return false;
-  } catch (_) {
-    return false;
+  }
+  return { ok: false, error: 'ส่งคำสั่งไม่สำเร็จ' };
+}
+
+function getCachedHubUrl() {
+  return (localStorage.getItem(STORAGE_CACHED_HUB_KEY) || '').trim().replace(/\/+$/, '');
+}
+
+function saveCachedHubUrl(url) {
+  if (url && url.startsWith('https://')) {
+    localStorage.setItem(STORAGE_CACHED_HUB_KEY, url.replace(/\/+$/, ''));
+  } else {
+    localStorage.removeItem(STORAGE_CACHED_HUB_KEY);
   }
 }
 
@@ -399,20 +486,27 @@ window.setControlMode = async function(mode, save = true) {
   }
   if (save) {
     let githubSynced = false;
-    try {
-      const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
-      const res = await fetch(`${base}/api/control`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode })
-      });
-      if (res.ok) {
-        const j = await res.json();
-        githubSynced = Boolean(j && j.githubSynced);
-      }
-    } catch (_) {}
+    const hasLiveHub = activeApiOrigin !== null && activeApiOrigin !== CLOUD_API_ORIGIN;
+    if (hasLiveHub) {
+      try {
+        const res = await fetch(`${activeApiOrigin}/api/control`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode })
+        });
+        if (res.ok) {
+          const j = await res.json();
+          githubSynced = Boolean(j && j.githubSynced);
+        }
+      } catch (_) {}
+    }
     if (!githubSynced) {
-      pushDirectGithubCommand(null, mode, 'SmartPowerPWA');
+      const ghRes = await pushDirectGithubCommand(null, mode, 'SmartPowerPWA');
+      if (ghRes && ghRes.ok) {
+        showPowerToast(`✅ เปลี่ยนโหมดเป็น ${mode.toUpperCase()} สำเร็จ!`, 'success');
+      } else if (ghRes && ghRes.error) {
+        showPowerToast(`⚠️ ${ghRes.error}`, 'error');
+      }
     }
   }
 };
@@ -423,8 +517,8 @@ window.toggleQuickRelay = function(key) {
 };
 
 window.toggleDevice = async function(name, state) {
-  // 1. Instant Optimistic UI + 4.5s Mutation Hold Guard
-  relayHoldUntil[name] = Date.now() + 4500;
+  // 1. Instant Optimistic UI + 5s Mutation Hold Guard
+  relayHoldUntil[name] = Date.now() + 5000;
   const devices = FarmStorage.setDevice(name, state);
   syncRelayUI(devices, FarmStorage.getRelayNames());
 
@@ -432,30 +526,43 @@ window.toggleDevice = async function(name, state) {
     window.IoTFirebase.setRelay(name, state);
   }
 
-  // 2. Dispatch non-blocking command to active Hub (<15ms response + instant SSE to PC/iOS)
+  // 2. Fast-path: If Hub (Local/Live Tunnel) is active, send to Hub (handles SSE + GitHub 2-way in <25ms)
   let githubSynced = false;
-  try {
-    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
-    const controller = new AbortController();
-    const tid = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`${base}/api/control`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ relay: name, state: Boolean(state) })
-    });
-    clearTimeout(tid);
-    if (res.ok) {
-      const json = await res.json();
-      githubSynced = Boolean(json && json.githubSynced);
+  const hasLiveHub = activeApiOrigin !== null && activeApiOrigin !== CLOUD_API_ORIGIN;
+  if (hasLiveHub) {
+    try {
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 1800);
+      const res = await fetch(`${activeApiOrigin}/api/control`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ relay: name, state: Boolean(state) })
+      });
+      clearTimeout(tid);
+      if (res.ok) {
+        const json = await res.json();
+        githubSynced = Boolean(json && json.githubSynced);
+        if (githubSynced) {
+          showPowerToast(`⚡ สั่ง ${name.toUpperCase()} ${state ? 'เปิด' : 'ปิด'} สำเร็จ!`, 'success');
+        }
+      }
+    } catch (err) {
+      console.warn('[Power Control] Live Hub unreachable, switching to Direct GitHub:', err.message);
+      saveCachedHubUrl('');
+      activeApiOrigin = null;
     }
-  } catch (err) {
-    console.warn('[Power Control] Hub unreachable, falling back to direct GitHub:', err.message);
   }
 
-  // 3. Fallback direct GitHub API only if Hub didn't handle GitHub sync
+  // 3. Direct GitHub Cloud 24/7 (works on iPhone even when PC is asleep/off!)
   if (!githubSynced) {
-    await pushDirectGithubCommand(devices, null, 'SmartPowerPWA');
+    showPowerToast(`⏳ กำลังส่งคำสั่ง ${name.toUpperCase()} ขึ้น GitHub Cloud...`, 'info');
+    const ghRes = await pushDirectGithubCommand(devices, null, 'SmartPowerPWA');
+    if (ghRes && ghRes.ok) {
+      showPowerToast(`✅ สั่ง ${name.toUpperCase()} ${state ? 'เปิด' : 'ปิด'} ขึ้น GitHub สำเร็จ!`, 'success');
+    } else {
+      showPowerToast(`⚠️ ${(ghRes && ghRes.error) || 'ส่งคำสั่งไม่สำเร็จ'}`, 'error');
+    }
   }
 };
 
@@ -482,8 +589,11 @@ window.emergencyCutOffAll = async function() {
     }
   } catch (_) {}
 
-  if (!githubSynced) {
-    await pushDirectGithubCommand({ relay1: false, relay2: false, relay3: false, relay4: false }, null, 'EmergencyCutoff');
+  const ghRes = !githubSynced ? await pushDirectGithubCommand({ relay1: false, relay2: false, relay3: false, relay4: false }, null, 'EmergencyCutoff') : { ok: true };
+  if (ghRes && ghRes.ok) {
+    showPowerToast('🛑 ตัดโหลดทั้งหมดขึ้น GitHub สำเร็จ!', 'success');
+  } else if (ghRes && ghRes.error) {
+    showPowerToast(`⚠️ ${ghRes.error}`, 'error');
   }
 
   if (window.IoTNotification) {
