@@ -1,0 +1,1315 @@
+{
+  "device": {
+    "id": "esp32-relay-x4",
+    "name": "บอร์ด ESP32 Relay + PZEM-004T",
+    "lastSeen": 1795897046000,
+    "ip": "192.168.1.116",
+    "rssi": -69,
+    "uptime_sec": 49
+  },
+  "telemetry": {
+    "voltage": 0,
+    "current": 0,
+    "power": 0,
+    "energy": 0,
+    "frequency": 0,
+    "pf": 0,
+    "pzem_valid": false,
+    "rssi": -69,
+    "uptime_sec": 49,
+    "timestamp": 1795897046000
+  },
+  "relays": {
+    "relay1": false,
+    "relay2": false,
+    "relay3": false,
+    "relay4": false,
+    "_d": "dev_ios_0ppop1~📱 iPhone (iOS)~1~*~1795895325;99fbb8b3-ed1f-4e79-ab05-9074626165a6~📱 iPhone (iOS) I13~1~*~1794375667;dev_ios_kcelmd~📱 iPhone (iOS)~1~*~1794809229;dev_ios_m2lfhg~📱 iPhone (iOS)~1~*~1794809229;dev_pc_syjy3s~💻 Windows PC~1~*~1794809229",
+    "_subs": {
+      "dev_ios_0ppop1": {
+        "endpoint": "https://web.push.apple.com/QCQ3i0s5-5dPs-Wo9sjHm9ksgwibTfGotO4sEWb5uysNYPEVNxcrTU6PzrH4AKafn-ggLgMmz_Bxxv-gJ8zO_yuWA2fo90HkkNJa_4Bo1MAtiXEm5n9GymcmJ_0yrYYrAWm7fzAib9bGbf5z4Z_wRAKyuuRxCd0EPYQUSDSnDTU",
+        "keys": {
+          "p256dh": "BMGmOx4Rxw1byreUjn55VFE7YZaRBk7L__opvKiEyi0LF0NmaWZRKNFEHEs9HgEkwrxMKOsLM6k-ERFDSRH-6BM",
+          "auth": "WZJQO081pBw-5fTPGUVieg"
+        }
+      },
+      "99fbb8b3-ed1f-4e79-ab05-9074626165a6": {
+        "endpoint": "https://web.push.apple.com/QI28pw4PY0dz4-YWEdmlSDlQggNMFPiw60JvzUb8mPWKrHARGyaKE4el36ipMRunCfmMUBGH8o-gojQerhvpFf7CWYeW5CXavZXZ_NVu4I1iZGhoXaRUUPO6HB75EUAx8qO6jMFogucb_hTATbwon6bJ3oULSvnpOAHdnMXOke4",
+        "keys": {
+          "p256dh": "BCS6rLfx8b8OFDiVovjnrcPZiHySOwG6zC4GgL0l5l4OGTK7-63zNep_bYmZJ4LxEOPScQ32xlJEvN2mGh89zjA",
+          "auth": "BZDC1Cq9Bxxvrw3vDTKdHg"
+        }
+      }
+    },
+    "_sync_test": 0
+  },
+  "targets": {
+    "voltageMin": 200,
+    "voltageMax": 245,
+    "currentMax": 10,
+    "powerMax": 2200,
+    "energyMax": 100,
+    "freqMin": 49,
+    "freqMax": 51,
+    "pfMin": 0.7,
+    "tariffRate": 4.2
+  },
+  "history": [
+    {
+      "time": 1795891968000,
+      "voltage": 255.4,
+      "current": 2.15,
+      "power": 520.5,
+      "energy": 1.45,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795891986000,
+      "voltage": 255.4,
+      "current": 2.15,
+      "power": 520.5,
+      "energy": 1.45,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795891993000,
+      "voltage": 255.4,
+      "current": 2.15,
+      "power": 520.5,
+      "energy": 1.45,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795892017000,
+      "voltage": 255.4,
+      "current": 2.15,
+      "power": 520.5,
+      "energy": 1.45,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795892029000,
+      "voltage": 255.4,
+      "current": 2.15,
+      "power": 520.5,
+      "energy": 1.45,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795892030000,
+      "voltage": 255.4,
+      "current": 2.15,
+      "power": 520.5,
+      "energy": 1.45,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795894598000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795894680000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795894725000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795894761000,
+      "voltage": 240.3,
+      "current": 0.176,
+      "power": 39.8,
+      "energy": 0.004,
+      "frequency": 49.9,
+      "pf": 0.94
+    },
+    {
+      "time": 1795894823000,
+      "voltage": 240.5,
+      "current": 0.176,
+      "power": 39.9,
+      "energy": 0.004,
+      "frequency": 49.9,
+      "pf": 0.94
+    },
+    {
+      "time": 1795894837000,
+      "voltage": 240.5,
+      "current": 0.176,
+      "power": 39.9,
+      "energy": 0.004,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795894841000,
+      "voltage": 240.5,
+      "current": 0.176,
+      "power": 39.9,
+      "energy": 0.004,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795894887000,
+      "voltage": 240.7,
+      "current": 0.175,
+      "power": 39.8,
+      "energy": 0.005,
+      "frequency": 49.9,
+      "pf": 0.94
+    },
+    {
+      "time": 1795894908000,
+      "voltage": 240.5,
+      "current": 0.176,
+      "power": 39.9,
+      "energy": 0.004,
+      "frequency": 49.9,
+      "pf": 0.94
+    },
+    {
+      "time": 1795894943000,
+      "voltage": 240.4,
+      "current": 0.175,
+      "power": 39.7,
+      "energy": 0.005,
+      "frequency": 50,
+      "pf": 0.94
+    },
+    {
+      "time": 1795894978000,
+      "voltage": 240.8,
+      "current": 0,
+      "power": 0,
+      "energy": 0.006,
+      "frequency": 50,
+      "pf": 0
+    },
+    {
+      "time": 1795895004000,
+      "voltage": 240.8,
+      "current": 0,
+      "power": 0,
+      "energy": 0.006,
+      "frequency": 50,
+      "pf": 0
+    },
+    {
+      "time": 1795895040000,
+      "voltage": 240.7,
+      "current": 0,
+      "power": 0,
+      "energy": 0.006,
+      "frequency": 49.9,
+      "pf": 0
+    },
+    {
+      "time": 1795895074000,
+      "voltage": 240.5,
+      "current": 0.176,
+      "power": 40,
+      "energy": 0.006,
+      "frequency": 49.9,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895114000,
+      "voltage": 240.6,
+      "current": 0.175,
+      "power": 39.8,
+      "energy": 0.007,
+      "frequency": 49.9,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895123000,
+      "voltage": 240.6,
+      "current": 0.175,
+      "power": 39.8,
+      "energy": 0.007,
+      "frequency": 49.9,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895159000,
+      "voltage": 0.6,
+      "current": 0,
+      "power": 0,
+      "energy": 0.007,
+      "frequency": 26.3,
+      "pf": 0
+    },
+    {
+      "time": 1795895175000,
+      "voltage": 0.6,
+      "current": 0,
+      "power": 0,
+      "energy": 0.007,
+      "frequency": 26.3,
+      "pf": 0
+    },
+    {
+      "time": 1795895225000,
+      "voltage": 0.6,
+      "current": 0,
+      "power": 0,
+      "energy": 0.007,
+      "frequency": 26.3,
+      "pf": 0
+    },
+    {
+      "time": 1795895258000,
+      "voltage": 0.6,
+      "current": 0,
+      "power": 0,
+      "energy": 0.007,
+      "frequency": 26.3,
+      "pf": 0
+    },
+    {
+      "time": 1795895307000,
+      "voltage": 0.6,
+      "current": 0,
+      "power": 0,
+      "energy": 0.007,
+      "frequency": 26.3,
+      "pf": 0
+    },
+    {
+      "time": 1795895328000,
+      "voltage": 0.6,
+      "current": 0,
+      "power": 0,
+      "energy": 0.007,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795895356000,
+      "voltage": 0.6,
+      "current": 0,
+      "power": 0,
+      "energy": 0.007,
+      "frequency": 26.3,
+      "pf": 0
+    },
+    {
+      "time": 1795895405000,
+      "voltage": 240.5,
+      "current": 0.178,
+      "power": 40.7,
+      "energy": 0.007,
+      "frequency": 49.9,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895436000,
+      "voltage": 240.5,
+      "current": 0.178,
+      "power": 40.7,
+      "energy": 0.007,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795895441000,
+      "voltage": 240.5,
+      "current": 0.178,
+      "power": 40.7,
+      "energy": 0.007,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795895454000,
+      "voltage": 240.5,
+      "current": 0.178,
+      "power": 40.7,
+      "energy": 0.007,
+      "frequency": 49.9,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895487000,
+      "voltage": 240.9,
+      "current": 0.178,
+      "power": 40.5,
+      "energy": 0.008,
+      "frequency": 50,
+      "pf": 0.94
+    },
+    {
+      "time": 1795895514000,
+      "voltage": 240.9,
+      "current": 0.178,
+      "power": 40.5,
+      "energy": 0.008,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795895523000,
+      "voltage": 240.9,
+      "current": 0.178,
+      "power": 40.5,
+      "energy": 0.008,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795895530000,
+      "voltage": 240.9,
+      "current": 0.178,
+      "power": 40.5,
+      "energy": 0.008,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795895572000,
+      "voltage": 241.1,
+      "current": 0.177,
+      "power": 40.4,
+      "energy": 0.009,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895587000,
+      "voltage": 241.1,
+      "current": 0.177,
+      "power": 40.4,
+      "energy": 0.009,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895637000,
+      "voltage": 0.5,
+      "current": 0,
+      "power": 0,
+      "energy": 0.009,
+      "frequency": 20.5,
+      "pf": 0
+    },
+    {
+      "time": 1795895670000,
+      "voltage": 0.5,
+      "current": 0,
+      "power": 0,
+      "energy": 0.009,
+      "frequency": 20.5,
+      "pf": 0
+    },
+    {
+      "time": 1795895709000,
+      "voltage": 240.7,
+      "current": 0.178,
+      "power": 40.6,
+      "energy": 0.009,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895723000,
+      "voltage": 240.7,
+      "current": 0.178,
+      "power": 40.6,
+      "energy": 0.009,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895773000,
+      "voltage": 240.9,
+      "current": 0.177,
+      "power": 40.4,
+      "energy": 0.01,
+      "frequency": 49.9,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895807000,
+      "voltage": 241,
+      "current": 0.178,
+      "power": 40.6,
+      "energy": 0.01,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895857000,
+      "voltage": 241.1,
+      "current": 0.177,
+      "power": 40.4,
+      "energy": 0.011,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895873000,
+      "voltage": 241.1,
+      "current": 0.177,
+      "power": 40.4,
+      "energy": 0.011,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895906000,
+      "voltage": 241.1,
+      "current": 0.177,
+      "power": 40.4,
+      "energy": 0.011,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895954000,
+      "voltage": 241.1,
+      "current": 0.177,
+      "power": 40.4,
+      "energy": 0.012,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795895991000,
+      "voltage": 241.2,
+      "current": 0.177,
+      "power": 40.5,
+      "energy": 0.012,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795896004000,
+      "voltage": 241.2,
+      "current": 0.177,
+      "power": 40.5,
+      "energy": 0.012,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795896019000,
+      "voltage": 241.2,
+      "current": 0.177,
+      "power": 40.5,
+      "energy": 0.012,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795896053000,
+      "voltage": 241.2,
+      "current": 0.177,
+      "power": 40.3,
+      "energy": 0.013,
+      "frequency": 50,
+      "pf": 0.94
+    },
+    {
+      "time": 1795896092000,
+      "voltage": 241.2,
+      "current": 0.177,
+      "power": 40.3,
+      "energy": 0.014,
+      "frequency": 50,
+      "pf": 0.94
+    },
+    {
+      "time": 1795896102000,
+      "voltage": 241.2,
+      "current": 0.177,
+      "power": 40.3,
+      "energy": 0.014,
+      "frequency": 50,
+      "pf": 0.94
+    },
+    {
+      "time": 1795896191000,
+      "voltage": 241.2,
+      "current": 0.177,
+      "power": 40.3,
+      "energy": 0.014,
+      "frequency": 50,
+      "pf": 0.94
+    },
+    {
+      "time": 1795896260000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795896342000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795896387000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795896555000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795896590000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795896648000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795896697000,
+      "voltage": 241.1,
+      "current": 0.18,
+      "power": 41.3,
+      "energy": 0.015,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795896713000,
+      "voltage": 241.1,
+      "current": 0.18,
+      "power": 41.3,
+      "energy": 0.015,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795896746000,
+      "voltage": 241.2,
+      "current": 0.179,
+      "power": 41,
+      "energy": 0.015,
+      "frequency": 50,
+      "pf": 0.95
+    },
+    {
+      "time": 1795896784000,
+      "voltage": 192.5,
+      "current": 0.146,
+      "power": 33.8,
+      "energy": 0.015,
+      "frequency": 22.8,
+      "pf": 1
+    },
+    {
+      "time": 1795896795000,
+      "voltage": 192.5,
+      "current": 0.146,
+      "power": 33.8,
+      "energy": 0.015,
+      "frequency": 22.8,
+      "pf": 1
+    },
+    {
+      "time": 1795896831000,
+      "voltage": 192.5,
+      "current": 0.146,
+      "power": 33.8,
+      "energy": 0.015,
+      "frequency": 22.8,
+      "pf": 1
+    },
+    {
+      "time": 1795896844000,
+      "voltage": 192.5,
+      "current": 0.146,
+      "power": 33.8,
+      "energy": 0.015,
+      "frequency": 22.8,
+      "pf": 1
+    },
+    {
+      "time": 1795896893000,
+      "voltage": 192.5,
+      "current": 0.146,
+      "power": 33.8,
+      "energy": 0.015,
+      "frequency": 22.8,
+      "pf": 1
+    },
+    {
+      "time": 1795896926000,
+      "voltage": 192.5,
+      "current": 0.146,
+      "power": 33.8,
+      "energy": 0.015,
+      "frequency": 22.8,
+      "pf": 1
+    },
+    {
+      "time": 1795896953000,
+      "voltage": 192.5,
+      "current": 0.146,
+      "power": 33.8,
+      "energy": 0.015,
+      "frequency": 22.8,
+      "pf": 1
+    },
+    {
+      "time": 1795897005000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    },
+    {
+      "time": 1795897046000,
+      "voltage": 0,
+      "current": 0,
+      "power": 0,
+      "energy": 0,
+      "frequency": 0,
+      "pf": 0
+    }
+  ],
+  "vapidKeys": {
+    "publicKey": "BCurPl0IoT9oe-VY2goysFEKDRfXk9FywYc_EDfl8EUw2NHI8GaJP0t7lr-LHdM3tk9lg7ZXzvriJ2KfkFy_ByU",
+    "privateKey": "YEi0NZHFR51vvJE_rFV-BjukvmHVT10_luhhMs8V6MA"
+  },
+  "apps": [
+    {
+      "appId": "default",
+      "name": "แจ้งเตือนทั่วไป (Default)",
+      "icon": "🔔",
+      "color": "#6366f1",
+      "createdAt": "2026-11-09T16:34:39.364Z"
+    },
+    {
+      "appId": "my-webapp",
+      "name": "Web App ของฉัน",
+      "icon": "🚀",
+      "color": "#10b981",
+      "createdAt": "2026-11-09T16:34:39.365Z"
+    },
+    {
+      "appId": "tas01-01",
+      "name": "Tas01",
+      "icon": "⚡",
+      "color": "#e23232",
+      "description": "",
+      "createdAt": "2026-11-11T04:27:18.033Z"
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "99fbb8b3-ed1f-4e79-ab05-9074626165a6",
+      "subscription": {
+        "endpoint": "https://web.push.apple.com/QI28pw4PY0dz4-YWEdmlSDlQggNMFPiw60JvzUb8mPWKrHARGyaKE4el36ipMRunCfmMUBGH8o-gojQerhvpFf7CWYeW5CXavZXZ_NVu4I1iZGhoXaRUUPO6HB75EUAx8qO6jMFogucb_hTATbwon6bJ3oULSvnpOAHdnMXOke4",
+        "keys": {
+          "p256dh": "BCS6rLfx8b8OFDiVovjnrcPZiHySOwG6zC4GgL0l5l4OGTK7-63zNep_bYmZJ4LxEOPScQ32xlJEvN2mGh89zjA",
+          "auth": "BZDC1Cq9Bxxvrw3vDTKdHg"
+        }
+      },
+      "appId": "*",
+      "userId": "all",
+      "deviceName": "📱 iPhone (iOS) I13",
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Mobile/15E148 Safari/604.1",
+      "enabled": true,
+      "updatedAt": "2026-11-11T05:41:07.031Z",
+      "createdAt": "2026-11-11T03:49:05.056Z"
+    },
+    {
+      "id": "dev_ios_kcelmd",
+      "subscription": {
+        "endpoint": "https://web.push.apple.com/QNv_4mv98SVoSPhm0k_FN1HXwafGie9GpMLr20f3tQbjpTdQA_3NoO6p1RPBZK1Y8NoxhXfzAgjdOBdA4TZy2zs96aVs-X2QS8hhhgFIgMJDSarjbPAm9A4xpTGWKCrz-kdMw4ASl5Tg9UjMC1uE3-2JlE7RFyQLlpuBEhxJ51M",
+        "keys": {
+          "p256dh": "BP3yBme0utX85w822uIEPggSzXZIfKbEgiLfBVQ4DhZ-N6MfF-Ji5GIK4LJCyQIbNae93PfMT29S2J06C1u0OLE",
+          "auth": "BNlPf8qZW8_dnVTCaw4N_w"
+        }
+      },
+      "appId": "*",
+      "userId": "all",
+      "deviceName": "📱 iPhone (iOS)",
+      "userAgent": "",
+      "enabled": true,
+      "updatedAt": "2026-11-16T06:07:09.452Z",
+      "createdAt": "2026-11-16T06:04:26.395Z"
+    },
+    {
+      "id": "dev_ios_m2lfhg",
+      "subscription": {
+        "endpoint": "https://web.push.apple.com/QDZlDYN1R6awuNBqF8sMMRXXVloj8w1JSUbPI3EeYFdbKDH32hzjJBhIntjuGiXVy2QDENgi3kR65PnMGjVjSqFN3COwY8Ltxd2192k2Gm6Cx7K1oKEIrXuAUYPZM1n37irTR6uZ_XW6A6bSFGc_FtJwi9H1q3xbhoRaFvb4r0M",
+        "keys": {
+          "p256dh": "BM6jadABEfHBvXzA5UwoK6S-MXpTsg2dfAvDFLzo7m_-39lejwKAxhLvPjNhdxmpYzEWCekmyPxH2uF_xe4DrMY",
+          "auth": "ebsmvfUFvWcMDpZB06hOnA"
+        }
+      },
+      "appId": "*",
+      "userId": "all",
+      "deviceName": "📱 iPhone (iOS)",
+      "userAgent": "",
+      "enabled": true,
+      "updatedAt": "2026-11-16T06:07:09.453Z",
+      "createdAt": "2026-11-16T06:04:26.397Z"
+    },
+    {
+      "id": "dev_pc_syjy3s",
+      "subscription": {
+        "endpoint": "https://wns2-bl2p.notify.windows.com/w/?token=BQYAAACUfq2g%2bsY9FWkvC7PIWP7%2byS0TxNWJKYtnspMKI5pez0NzNHRv3cHXh5jKrLi018eEKewMf51E5XCMRy6GJQQ5Yd%2b3jFLFMP1%2bQCUCwcoT%2bK9TVNhG2VnY4gLGG0dBOejuXyNvEmYcmpcNNFaEoHp1Blk8xh37QBmC9UIleJyy8MJs6ADhKXwiqIQaZwWhWo7nD6RMU%2faX25SlYoMNIAv25GKu0TDMhL2kn7aJGgGicmDcKO240FpTbE2Ncar%2fPy5dMWqfBo3WMdSlw0QTANxQsgJWfh2ccjVxAt6YvUCE06%2fYwb73s%2bfaoyHjrug3Mgw56QPFq8hTmc%2bcWbvZPO9b",
+        "expirationTime": null,
+        "keys": {
+          "p256dh": "BIJ2-snfG9gGYs0qJL7HZU06PzHTtTNKpq8YbVnvsu64FEiAAFU_eQzcc48c9rg8V2EwYhaj2QW62tUb2lp09VE",
+          "auth": "VWvkKUbswNDX5HCLYrzqXQ"
+        }
+      },
+      "appId": "*",
+      "userId": "all",
+      "deviceName": "💻 Windows PC",
+      "userAgent": "",
+      "enabled": true,
+      "updatedAt": "2026-11-16T06:07:09.454Z",
+      "createdAt": "2026-11-16T06:04:26.398Z"
+    },
+    {
+      "id": "dev_ios_0ppop1",
+      "subscription": {
+        "endpoint": "https://web.push.apple.com/QCQ3i0s5-5dPs-Wo9sjHm9ksgwibTfGotO4sEWb5uysNYPEVNxcrTU6PzrH4AKafn-ggLgMmz_Bxxv-gJ8zO_yuWA2fo90HkkNJa_4Bo1MAtiXEm5n9GymcmJ_0yrYYrAWm7fzAib9bGbf5z4Z_wRAKyuuRxCd0EPYQUSDSnDTU",
+        "keys": {
+          "p256dh": "BMGmOx4Rxw1byreUjn55VFE7YZaRBk7L__opvKiEyi0LF0NmaWZRKNFEHEs9HgEkwrxMKOsLM6k-ERFDSRH-6BM",
+          "auth": "WZJQO081pBw-5fTPGUVieg"
+        }
+      },
+      "appId": "*",
+      "userId": "all",
+      "deviceName": "📱 iPhone (iOS)",
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Mobile/15E148 Safari/604.1",
+      "enabled": true,
+      "updatedAt": "2026-11-28T20:14:53.600Z",
+      "createdAt": "2026-11-28T19:48:45.713Z"
+    }
+  ],
+  "messages": [
+    {
+      "id": "f036dba0-6702-4878-bbd4-05c407be9e3e",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "〰️ ความถี่ไฟฟ้าผิดปกติ!",
+      "body": "ความถี่ไฟฟ้าปัจจุบัน 22.8 Hz อยู่นอกช่วง (49 - 51 Hz)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "frequency",
+        "val": 22.8,
+        "msgId": "msg_1795896893559_yfi6",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T20:14:53.634Z",
+      "delivery": {
+        "totalTargets": 5,
+        "sentCount": 5,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "10b8d4f0-e994-4c4e-9115-0b6c07d84da7",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 192.5 V ต่ำกว่าเกณฑ์ (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 192.5,
+        "msgId": "msg_1795896817777_e27j",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T20:13:37.979Z",
+      "delivery": {
+        "totalTargets": 5,
+        "sentCount": 5,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "b11292a5-9b6c-4b16-844b-8cf87fde629e",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "〰️ ความถี่ไฟฟ้าผิดปกติ!",
+      "body": "ความถี่ไฟฟ้าปัจจุบัน 22.8 Hz อยู่นอกช่วงมาตรฐาน (49 - 51 Hz)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "frequency",
+        "val": 22.8,
+        "type": "warning",
+        "source": "pzem-alert"
+      },
+      "createdAt": "2026-11-28T20:13:11.213Z",
+      "delivery": {
+        "totalTargets": 5,
+        "sentCount": 5,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "81eba2cb-86ac-4380-b487-876266510ead",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "🔔 ทดสอบระบบแจ้งเตือน & เสียงเตือน!",
+      "body": "สัญญาณทดสอบแจ้งเตือนและเสียงเตือนในตัว Web App จาก Admin Control Center",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "msgId": "msg_1795895893769_mc1x",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T19:58:13.942Z",
+      "delivery": {
+        "totalTargets": 5,
+        "sentCount": 5,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "d65a15b3-1797-483d-9c55-cf9192c96d5f",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 0.5 V ต่ำกว่าเกณฑ์ (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 0.5,
+        "msgId": "msg_1795895651356_o9bl",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T19:54:11.457Z",
+      "delivery": {
+        "totalTargets": 5,
+        "sentCount": 5,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "bf9a817d-ebe0-45d1-9dd0-55505cb3cfdb",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 0.5 V ต่ำกว่าเกณฑ์ (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 0.5,
+        "msgId": "msg_1795895630855_oxu1",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T19:53:51.376Z",
+      "delivery": {
+        "totalTargets": 5,
+        "sentCount": 5,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "a774a8a2-9314-4e89-8d27-2dd193fc6632",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "🔔 เปิดรับแจ้งเตือนหน้าจอล็อคสำเร็จ!",
+      "body": "อุปกรณ์ 📱 iPhone (iOS) พร้อมรับแจ้งเตือนแม้ดับหน้าจอมือถือหรือปิดแอปแล้ว",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": "dev_ios_0ppop1",
+      "priority": "high",
+      "data": {
+        "msgId": "msg_1795895327814_9f2u",
+        "targetDeviceId": "dev_ios_0ppop1"
+      },
+      "createdAt": "2026-11-28T19:48:47.915Z",
+      "delivery": {
+        "totalTargets": 1,
+        "sentCount": 1,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "dc21ec80-6918-4610-926b-8121196fefd9",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 0.6 V ต่ำกว่าเกณฑ์ (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 0.6,
+        "msgId": "msg_1795895315987_nq6u",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T19:48:36.041Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "5fc21d41-e63f-4b4f-92a2-fccf54437fdc",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 0.6 V ต่ำกว่าเกณฑ์ (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 0.6,
+        "msgId": "msg_1795895258911_zd24",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T19:47:38.946Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "90d91308-22c0-4cb9-9ace-3f643595b86f",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "〰️ ความถี่ไฟฟ้าผิดปกติ!",
+      "body": "ความถี่ไฟฟ้าปัจจุบัน 26.3 Hz อยู่นอกช่วง (49 - 51 Hz)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "frequency",
+        "val": 26.3,
+        "msgId": "msg_1795895240804_qhaa",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T19:47:20.938Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "ea6ad9fc-7128-4836-ba3e-38cb115ad612",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 0.6 V ต่ำกว่าเกณฑ์ (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 0.6,
+        "msgId": "msg_1795895170772_d5ha",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T19:46:13.856Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "246c3f88-32c5-420c-8918-ab189fb45c71",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚡ แรงดันไฟฟ้าสูงเกินกำหนด!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 255.4 V สูงกว่าเกณฑ์ (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 255.4,
+        "msgId": "msg_1795891864650_v4we",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T18:51:04.820Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "748424e8-d421-4b02-b602-209510172887",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚡ แรงดันไฟฟ้าสูงเกินกำหนด!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 255.4 V สูงกว่าเกณฑ์ความปลอดภัย (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 255.4,
+        "type": "warning",
+        "source": "pzem-alert"
+      },
+      "createdAt": "2026-11-28T18:50:58.463Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "e340db61-f1fd-43c2-8797-351a0290a6b5",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚡ แรงดันไฟฟ้าสูงเกินกำหนด!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 255.4 V สูงกว่าเกณฑ์ (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 255.4,
+        "msgId": "msg_1795891451315_48c0",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-28T18:44:11.429Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "d9605dd5-49f1-4e26-a675-a5d9d06e6e61",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚡ แรงดันไฟฟ้าสูงเกินกำหนด!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 255.4 V สูงกว่าเกณฑ์ความปลอดภัย (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 255.4,
+        "type": "warning",
+        "source": "pzem-alert"
+      },
+      "createdAt": "2026-11-28T18:44:04.816Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "d1e481ca-b32d-46f6-9939-e18a46df0e22",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "⚡ แรงดันไฟฟ้าสูงเกินกำหนด!",
+      "body": "แรงดันไฟฟ้าปัจจุบัน 255.4 V สูงกว่าเกณฑ์ความปลอดภัย (200 - 245 V)",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "metric": "voltage",
+        "val": 255.4,
+        "type": "warning",
+        "source": "pzem-alert"
+      },
+      "createdAt": "2026-11-28T18:38:13.870Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "ab0972b3-628e-4e6e-ab03-de592e14d847",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "🔔 ทดสอบระบบแจ้งเตือน & เสียงเตือน!",
+      "body": "สัญญาณทดสอบแจ้งเตือนและเสียงเตือนในตัว Web App จาก Admin Control Center",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {
+        "msgId": "msg_1794809191802_94dr",
+        "targetDeviceId": null
+      },
+      "createdAt": "2026-11-16T06:06:32.291Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "612359e6-f371-4944-9632-a6887b7efb9a",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "🔔 ระบบแจ้งเตือนเบื้องหลังพร้อมใช้งาน!",
+      "body": "แจ้งเตือนทำงานได้แม้ปัดแท็บทิ้งหรือปิดหน้าจอแล้ว",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "high",
+      "data": {},
+      "createdAt": "2026-11-16T06:04:48.876Z",
+      "delivery": {
+        "totalTargets": 4,
+        "sentCount": 4,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "85cec136-67ed-4e78-9b4d-915995a361ef",
+      "appId": "my-webapp",
+      "appName": "Web App ของฉัน",
+      "appIcon": "🚀",
+      "title": "เชื่อมต่อระบบแจ้งเตือนใหม่สำเร็จ! 🎉",
+      "body": "อัปเกรดระบบแจ้งเตือนหลักจาก Notification_system เรียบร้อยแล้ว",
+      "url": "./index.html?tab=notif",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "normal",
+      "data": {},
+      "createdAt": "2026-11-12T17:10:58.012Z",
+      "delivery": {
+        "totalTargets": 1,
+        "sentCount": 1,
+        "failedCount": 0
+      }
+    },
+    {
+      "id": "b83a15a0-a5ef-459c-9722-1ae869c655c6",
+      "appId": "default",
+      "appName": "แจ้งเตือนทั่วไป (Default)",
+      "appIcon": "🔔",
+      "title": "มีรายการแจ้งเตือนใหม่! 🎉",
+      "body": "ทดสอบส่งแจ้งเตือนเด้งขึ้นหน้าจอมือถือ iOS และ Android จาก NotifyHub OS",
+      "url": "/",
+      "userId": "all",
+      "targetDeviceId": null,
+      "priority": "normal",
+      "data": {},
+      "createdAt": "2026-11-12T16:41:59.143Z",
+      "delivery": {
+        "totalTargets": 1,
+        "sentCount": 1,
+        "failedCount": 0
+      }
+    }
+  ],
+  "relayNames": {
+    "relay1": "อุปกรณ์ช่องที่ 1",
+    "relay2": "อุปกรณ์ช่องที่ 2",
+    "relay3": "อุปกรณ์ช่องที่ 3",
+    "relay4": "อุปกรณ์ช่องที่ 4"
+  },
+  "github": {
+    "enabled": true,
+    "owner": "smart-iot-Th",
+    "repo": "Server-ESP32",
+    "branch": "main",
+    "path": "data/state.json"
+  }
+}

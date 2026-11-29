@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iot-webapp-v18';
+const CACHE_NAME = 'smart-power-iot-v20';
 const SW_CONFIG_CACHE = 'iot-device-config-v1';
 const CLOUD_PUSH_SERVER = 'https://webapp-iot-ar.onrender.com';
 const BUILT_IN_VAPID_PUBLIC_KEY = 'BCurPl0IoT9oe-VY2goysFEKDRfXk9FywYc_EDfl8EUw2NHI8GaJP0t7lr-LHdM3tk9lg7ZXzvriJ2KfkFy_ByU';
@@ -64,6 +64,7 @@ self.addEventListener('fetch', (event) => {
     event.request.url.includes('notification.js') ||
     event.request.url.includes('firebase-sync.js') ||
     event.request.url.includes('components.css') ||
+    event.request.url.includes('power-ui.css') ||
     event.request.url.includes('style.css')
   ) {
     return;

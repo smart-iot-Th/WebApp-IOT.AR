@@ -1,0 +1,958 @@
+/**
+ * ============================================================
+ * IoT WebApp - Admin Control Center Logic (js/admin.js)
+ * ขับเคลื่อนด้วยระบบแจ้งเตือนและเสียงเตือนในตัว Web App (NotifyModel)
+ * ซิงค์รายชื่ออุปกรณ์และสถานะการเปิดรับแจ้งเตือนกับหน้าบ้าน (index.html) แบบเรียลไทม์
+ * ============================================================
+ */
+
+(function (window) {
+  'use strict';
+
+  const ADMIN_PIN_DEFAULT = 'admin1234';
+  const STORAGE_AUTH_KEY = 'iot_admin_auth_v1';
+  const STORAGE_THEME_KEY = 'iot_admin_theme';
+  const STORAGE_HUB_URL_KEY = 'iot_notifyhub_url_v3';
+  const STORAGE_APP_ID_KEY = 'iot_notifyhub_appid';
+  const CLOUD_RENDER_HUB = 'https://webapp-iot-ar.onrender.com';
+
+  let currentAdminData = null;
+  let pollInterval = null;
+  let activeTab = 'overview';
+
+  function getHubBaseUrl() {
+    if (
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+      window.location.port === '3000'
+    ) {
+      return window.location.origin;
+    }
+    if (window.location.origin.includes('onrender.com')) {
+      return window.location.origin;
+    }
+    return CLOUD_RENDER_HUB;
+  }
+
+  function getAppId() {
+    return localStorage.getItem(STORAGE_APP_ID_KEY) || 'my-webapp';
+  }
+
+  function getAdminNotifyModel() {
+    const hubUrl = getHubBaseUrl();
+    const appId = getAppId();
+    if (!window.adminNotifyInstance) {
+      window.adminNotifyInstance = new window.NotifyModel({
+        hubUrl,
+        appId,
+        appName: 'IoT WebApp',
+        swPath: './sw.js'
+      });
+    } else {
+      window.adminNotifyInstance.hubUrl = hubUrl;
+      window.adminNotifyInstance.appId = appId;
+    }
+    return window.adminNotifyInstance;
+  }
+
+  function resolveApiUrl(path) {
+    return getHubBaseUrl() + path;
+  }
+
+  // ============================================================
+  // 1. Authentication (PIN Lock)
+  // ============================================================
+  function checkAdminAuth() {
+    const isAuthed = sessionStorage.getItem(STORAGE_AUTH_KEY) === 'true';
+    const modal = document.getElementById('adminAuthModal');
+    if (!isAuthed) {
+      if (modal) modal.style.display = 'flex';
+      return false;
+    } else {
+      if (modal) modal.style.display = 'none';
+      return true;
+    }
+  }
+
+  window.handleAdminUnlock = function (e) {
+    if (e) e.preventDefault();
+    const input = document.getElementById('adminPinInput');
+    const errEl = document.getElementById('adminPinError');
+    const pin = (input ? input.value : '').trim();
+
+    if (pin === ADMIN_PIN_DEFAULT || pin === '1234') {
+      sessionStorage.setItem(STORAGE_AUTH_KEY, 'true');
+      const modal = document.getElementById('adminAuthModal');
+      if (modal) modal.style.display = 'none';
+      if (errEl) errEl.style.display = 'none';
+      initAdminDashboard();
+    } else {
+      if (errEl) errEl.style.display = 'block';
+      if (input) {
+        input.value = '';
+        input.focus();
+      }
+    }
+  };
+
+  window.lockAdminPortal = function () {
+    if (confirm('คุณต้องการออกจากระบบแอดมินและล็อคหน้านี้ใช่หรือไม่?')) {
+      sessionStorage.removeItem(STORAGE_AUTH_KEY);
+      const modal = document.getElementById('adminAuthModal');
+      if (modal) {
+        modal.style.display = 'flex';
+        const input = document.getElementById('adminPinInput');
+        if (input) { input.value = ''; input.focus(); }
+      }
+    }
+  };
+
+  // ============================================================
+  // 2. Tabs & Theme Switching
+  // ============================================================
+  window.switchAdminTab = function (tabName) {
+    activeTab = tabName;
+    document.querySelectorAll('.admin-tab-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+    });
+    document.querySelectorAll('.admin-panel').forEach(panel => {
+      panel.classList.toggle('active', panel.id === `panel-${tabName}`);
+    });
+  };
+
+  window.toggleAdminTheme = function () {
+    const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem(STORAGE_THEME_KEY, next);
+    const iconEl = document.getElementById('themeBtnIcon');
+    if (iconEl) iconEl.textContent = next === 'dark' ? '☀️' : '🌙';
+  };
+
+  function initTheme() {
+    const saved = localStorage.getItem(STORAGE_THEME_KEY) || 'dark';
+    document.documentElement.setAttribute('data-theme', saved);
+    const iconEl = document.getElementById('themeBtnIcon');
+    if (iconEl) iconEl.textContent = saved === 'dark' ? '☀️' : '🌙';
+  }
+
+  // ============================================================
+  // 3. API & Real-time Telemetry Polling
+  // ============================================================
+  async function fetchStatus() {
+    try {
+      const url = resolveApiUrl('/api/status?appId=*');
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        currentAdminData = data;
+        await renderAdminData(data);
+        updateTopPill(true);
+      } else {
+        await renderAdminData(currentAdminData || {});
+        updateTopPill(false);
+      }
+    } catch (e) {
+      await renderAdminData(currentAdminData || {});
+      updateTopPill(false);
+    }
+  }
+
+  function updateTopPill(online) {
+    const pill = document.getElementById('topServerPill');
+    const text = document.getElementById('topServerText');
+    if (pill && text) {
+      pill.className = `admin-status-pill ${online ? 'online' : 'offline'}`;
+      text.textContent = online ? 'ระบบออนไลน์พร้อมซิงค์' : 'โหมดทำงานในตัวแอป (Local)';
+    }
+  }
+
+  async function renderAdminData(data) {
+    const safeData = data || {};
+    const model = getAdminNotifyModel();
+
+    const isOnline = Boolean(safeData.online);
+    const badge = document.getElementById('esp32StatusBadge');
+    const badgeText = document.getElementById('esp32StatusText');
+    if (badge && badgeText) {
+      badge.className = `admin-status-pill ${isOnline ? 'online' : 'offline'}`;
+      badgeText.textContent = isOnline ? 'ออนไลน์ ✅' : 'ออฟไลน์ ⏹️';
+    }
+
+    const devNameEl = document.getElementById('esp32DeviceName');
+    if (devNameEl && safeData.device) {
+      devNameEl.textContent = `${safeData.device.name || 'ตู้ควบคุม IoT'} (${safeData.device.id || 'esp32'})`;
+    }
+
+    const devIpEl = document.getElementById('esp32Ip');
+    if (devIpEl && safeData.device) {
+      devIpEl.textContent = safeData.device.ip || (isOnline ? '192.168.1.138' : 'ไม่มีสัญญาณ');
+    }
+
+    const lastSeenEl = document.getElementById('esp32LastSeen');
+    if (lastSeenEl) {
+      lastSeenEl.textContent = safeData.secondsAgo !== null && safeData.secondsAgo !== undefined
+        ? `${safeData.secondsAgo} วินาทีที่แล้ว (${new Date(safeData.lastSeen).toLocaleTimeString('th-TH')})`
+        : 'ยังไม่เคยเชื่อมต่อ';
+    }
+
+    const t = safeData.telemetry || {};
+    const vEl = document.getElementById('metricVoltage');
+    const cEl = document.getElementById('metricCurrent');
+    const pEl = document.getElementById('metricPower');
+    const eEl = document.getElementById('metricEnergy');
+    const fEl = document.getElementById('metricFrequency');
+    const pfEl = document.getElementById('metricPf');
+
+    if (vEl) vEl.textContent = t.voltage !== null && t.voltage !== undefined ? `${Number(t.voltage).toFixed(1)} V` : '-- V';
+    if (cEl) cEl.textContent = t.current !== null && t.current !== undefined ? `${Number(t.current).toFixed(3)} A` : '-- A';
+    if (pEl) pEl.textContent = t.power !== null && t.power !== undefined ? `${Number(t.power).toFixed(1)} W` : '-- W';
+    if (eEl) eEl.textContent = t.energy !== null && t.energy !== undefined ? `${Number(t.energy).toFixed(3)} kWh` : '-- kWh';
+    if (fEl) fEl.textContent = t.frequency !== null && t.frequency !== undefined ? `${Number(t.frequency).toFixed(1)} Hz` : '-- Hz';
+    if (pfEl) pfEl.textContent = t.pf !== null && t.pf !== undefined ? `${Number(t.pf).toFixed(2)}` : '--';
+
+    const relays = safeData.relays || {};
+    ['relay1', 'relay2', 'relay3', 'relay4'].forEach(r => {
+      const sw = document.getElementById(`adminSwitch${r.charAt(0).toUpperCase() + r.slice(1)}`);
+      if (sw && document.activeElement !== sw) {
+        sw.checked = Boolean(relays[r]);
+      }
+    });
+
+    renderOverviewRelayGrid(relays);
+
+    if (safeData.targets && !window._adminTargetsLoaded) {
+      window._adminTargetsLoaded = true;
+      const targets = safeData.targets;
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val !== undefined) el.value = val;
+      };
+      setVal('targetVoltageMin', targets.voltageMin);
+      setVal('targetVoltageMax', targets.voltageMax);
+      setVal('targetCurrentMax', targets.currentMax);
+      setVal('targetPowerMax', targets.powerMax);
+      setVal('targetFreqMin', targets.freqMin);
+      setVal('targetFreqMax', targets.freqMax);
+      setVal('targetPfMin', targets.pfMin);
+      setVal('targetEnergyMax', targets.energyMax);
+      setVal('targetTariffRate', targets.tariffRate);
+    }
+
+    // รวมข้อมูลอุปกรณ์จากทั้งหน้าบ้าน (Shared Registry) และ Cloud
+    const devices = model.ingestCloudStatus(safeData);
+    await renderNotifyHubCard(safeData, devices);
+    renderDevicesTable(devices);
+    renderLogsTable(safeData, devices);
+
+    const uptimeEl = document.getElementById('adminServerUptime');
+    if (uptimeEl) {
+      uptimeEl.textContent = 'เปิดทำงานต่อเนื่อง (Built-in WebApp Notification & Sound Engine)';
+    }
+    const hostEl = document.getElementById('adminServerHost');
+    if (hostEl) {
+      hostEl.textContent = window.location.origin;
+    }
+  }
+
+  function renderOverviewRelayGrid(relays) {
+    const container = document.getElementById('overviewRelayGrid');
+    if (!container) return;
+
+    const items = [
+      { key: 'relay1', name: 'อุปกรณ์ช่องที่ 1 (Relay 1)', icon: '⚡', desc: 'สวิตช์โหลดหลักช่อง 1' },
+      { key: 'relay2', name: 'อุปกรณ์ช่องที่ 2 (Relay 2)', icon: '🔌', desc: 'สวิตช์โหลดรองช่อง 2' },
+      { key: 'relay3', name: 'อุปกรณ์ช่องที่ 3 (Relay 3)', icon: '💡', desc: 'สวิตช์ระบบแสงสว่างช่อง 3' },
+      { key: 'relay4', name: 'อุปกรณ์ช่องที่ 4 (Relay 4)', icon: '🔋', desc: 'สวิตช์โหลดสำรองช่อง 4' }
+    ];
+
+    container.innerHTML = items.map(item => {
+      const active = Boolean(relays[item.key]);
+      return `
+        <div class="admin-relay-item">
+          <div class="admin-relay-left">
+            <span style="font-size: 1.3rem;">${item.icon}</span>
+            <div>
+              <div class="admin-relay-name">${item.name}</div>
+              <div class="admin-relay-sub">${item.desc}</div>
+            </div>
+          </div>
+          <span class="admin-status-pill ${active ? 'online' : 'offline'}">
+            ${active ? 'เปิดทำงาน ✅' : 'ปิดทำงาน ⏹️'}
+          </span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // ============================================================
+  // 4. Built-in Web App Notification & Sound Control
+  // ============================================================
+  async function renderNotifyHubCard(data, devices) {
+    const activeCount = devices.filter(d => d.enabled !== false).length;
+    const model = getAdminNotifyModel();
+    const isReceiving = await model.isSubscribed();
+    const soundEnabled = model.isSoundEnabled();
+
+    const statusBadge = document.getElementById('adminNotifStatusBadge');
+    const statusText = document.getElementById('adminNotifStatusText');
+    if (statusBadge && statusText) {
+      if (isReceiving) {
+        statusBadge.className = 'notif-status-pill online';
+        statusText.textContent = 'เครื่องนี้เปิดรับแล้ว ✅';
+      } else {
+        statusBadge.className = 'notif-status-pill offline';
+        statusText.textContent = 'เครื่องนี้ยังไม่เปิดรับ';
+      }
+    }
+
+    const hubConnBadge = document.getElementById('adminHubConnBadge');
+    if (hubConnBadge) {
+      hubConnBadge.textContent = `🟢 ระบบแจ้งเตือนในแอปพร้อมใช้งาน (${activeCount} เครื่องที่เปิดรับ)`;
+    }
+
+    const summary = document.getElementById('adminHubDevicesSummary');
+    if (summary) {
+      const myDev = model._detectDeviceName();
+      const myStateText = isReceiving
+        ? `<span style="color:#10b981;font-weight:700;">เปิดรับข้อความแล้ว ✅</span>`
+        : `<span style="color:#ef4444;font-weight:700;">ยังไม่เปิดรับ</span>`;
+      const soundText = soundEnabled
+        ? `<span style="color:#10b981;font-weight:600;">🔊 เสียงเตือนในแอป: เปิดอยู่</span>`
+        : `<span style="color:#f59e0b;font-weight:600;">🔇 เสียงเตือนในแอป: ปิดอยู่</span>`;
+      summary.innerHTML = `📱 สถานะเครื่องนี้ (${myDev}): ${myStateText} • ซิงค์ข้อมูลร่วมกัน ${activeCount} อุปกรณ์ • ${soundText}`;
+    }
+
+    const toggleBtn = document.getElementById('adminBtnTogglePush');
+    if (toggleBtn) {
+      if (isReceiving) {
+        toggleBtn.textContent = '🔕 ปิดรับแจ้งเตือนบนเครื่องนี้';
+        toggleBtn.className = 'btn-push-toggle active';
+      } else {
+        toggleBtn.textContent = '🔔 เปิดรับแจ้งเตือนบนเครื่องนี้';
+        toggleBtn.className = 'btn-push-toggle';
+      }
+    }
+
+    const soundBtn = document.getElementById('adminBtnSoundToggle');
+    if (soundBtn) {
+      soundBtn.textContent = soundEnabled
+        ? '🔊 เสียงเตือนในตัวแอป: เปิดอยู่ ✅ (คลิกเพื่อปิด)'
+        : '🔇 เสียงเตือนในตัวแอป: ปิดอยู่ (คลิกเพื่อเปิด)';
+    }
+
+    const targetSelect = document.getElementById('adminTargetDeviceSelect');
+    const bcastSelect = document.getElementById('bcastTargetSelect');
+    const renderOptions = () => {
+      let opts = `<option value="">🌐 ส่งทุกอุปกรณ์ที่เปิดรับแจ้งเตือน (${activeCount} เครื่อง)</option>`;
+      devices.forEach(d => {
+        const status = d.enabled !== false ? '🟢' : '🔴 [ปิดแจ้งเตือน]';
+        const ch = d.appId === '*' ? 'ทุกแชนแนล' : d.appId;
+        opts += `<option value="${escapeHtml(d.id)}">${status} ${escapeHtml(d.deviceName)} (${escapeHtml(ch)})</option>`;
+      });
+      return opts;
+    };
+
+    if (targetSelect && document.activeElement !== targetSelect) {
+      const curVal = targetSelect.value;
+      targetSelect.innerHTML = renderOptions();
+      if (curVal && devices.some(d => d.id === curVal)) targetSelect.value = curVal;
+    }
+
+    if (bcastSelect && document.activeElement !== bcastSelect) {
+      const curVal = bcastSelect.value;
+      bcastSelect.innerHTML = renderOptions();
+      if (curVal && devices.some(d => d.id === curVal)) bcastSelect.value = curVal;
+    }
+  }
+
+  window.toggleAdminDevicePush = async function () {
+    const btn = document.getElementById('adminBtnTogglePush');
+    const model = getAdminNotifyModel();
+    try {
+      const flagEnabled = localStorage.getItem('iot_device_notif_enabled') === 'true';
+      const hasPerm = ('Notification' in window) ? Notification.permission === 'granted' : true;
+      const currentlyActive = flagEnabled && hasPerm && !model.checkSupport().needsHomeScreen;
+
+      if (btn) btn.disabled = true;
+      if (currentlyActive) {
+        if (confirm('เครื่องนี้เปิดรับแจ้งเตือนอยู่แล้ว ต้องการปิดรับการแจ้งเตือนบนเครื่องนี้หรือไม่?')) {
+          await model.unsubscribe();
+        }
+      } else {
+        const res = await model.subscribe({ appId: '*' });
+        const devName = (res && res.device && res.device.deviceName) || model._detectDeviceName();
+        await model.send({
+          appId: getAppId(),
+          targetDeviceId: model.getDeviceId(),
+          title: '🔔 เปิดรับแจ้งเตือนหน้าจอล็อคสำเร็จ!',
+          body: `อุปกรณ์ ${devName} ลงทะเบียนในระบบหลังบ้านเรียบร้อยแล้ว`,
+          priority: 'high'
+        });
+      }
+      await fetchStatus();
+    } catch (err) {
+      alert('⚠️ ' + err.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.toggleAdminSoundAlert = function () {
+    const model = getAdminNotifyModel();
+    const next = !model.isSoundEnabled();
+    model.setSoundEnabled(next);
+    renderAdminData(currentAdminData || {});
+  };
+
+  window.testAdminSoundAlert = function (priority = 'high') {
+    const model = getAdminNotifyModel();
+    model.playAlertSound(priority, true);
+  };
+
+  window.toggleAdminHubConfig = function () {
+    const panel = document.getElementById('adminHubConfigCollapse');
+    if (panel) {
+      panel.style.display = panel.style.display === 'none' ? 'flex' : 'none';
+    }
+  };
+
+  window.saveAdminHubSettings = function () {
+    const urlEl = document.getElementById('adminHubUrlInput');
+    const appEl = document.getElementById('adminAppIdInput');
+    if (urlEl && urlEl.value.trim()) {
+      localStorage.setItem(STORAGE_HUB_URL_KEY, urlEl.value.trim().replace(/\/+$/, ''));
+    }
+    if (appEl && appEl.value.trim()) {
+      localStorage.setItem(STORAGE_APP_ID_KEY, appEl.value.trim());
+    }
+    getAdminNotifyModel();
+    alert('💾 บันทึกการตั้งค่าระบบแจ้งเตือนเรียบร้อยแล้ว');
+    fetchStatus();
+  };
+
+  window.sendAdminTestAlert = async function (e) {
+    const btn = e?.currentTarget || document.getElementById('adminBtnTestAlert');
+    const targetDeviceId = document.getElementById('adminTargetDeviceSelect')?.value || null;
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังส่งสัญญาณ...'; }
+    try {
+      const res = await getAdminNotifyModel().send({
+        appId: getAppId(),
+        targetDeviceId,
+        title: '🔔 ทดสอบระบบแจ้งเตือน & เสียงเตือน!',
+        body: 'สัญญาณทดสอบแจ้งเตือนและเสียงเตือนในตัว Web App จาก Admin Control Center',
+        priority: 'high'
+      });
+      const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
+      alert(`✅ ส่งแจ้งเตือนและเสียงเตือนสำเร็จ! (ส่งเข้าอุปกรณ์ที่เปิดรับ ${sentCount} เครื่อง)`);
+      await fetchStatus();
+    } catch (err) {
+      alert('⚠️ เกิดข้อผิดพลาดในการส่ง: ' + err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🚀 ทดสอบส่งแจ้งเตือน'; }
+    }
+  };
+
+  window.sendAdminCustomMessage = async function (e) {
+    const btn = e?.currentTarget || document.getElementById('adminBtnSendCustom');
+    const titleInput = document.getElementById('adminCustomTitle');
+    const bodyInput = document.getElementById('adminCustomBody');
+    const targetSelect = document.getElementById('adminTargetDeviceSelect');
+    const title = (titleInput ? titleInput.value.trim() : '') || 'มีรายการใหม่จาก Web App!';
+    const body = (bodyInput ? bodyInput.value.trim() : '') || 'คลิกเพื่อดูรายละเอียดได้เลย';
+    const targetDeviceId = targetSelect ? (targetSelect.value || null) : null;
+
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังส่ง...'; }
+    try {
+      const res = await getAdminNotifyModel().send({
+        appId: getAppId(),
+        targetDeviceId,
+        title,
+        body,
+        priority: 'high'
+      });
+      const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
+      alert(`✅ ส่งข้อความแจ้งเตือนสำเร็จ! (ส่งเข้าอุปกรณ์ที่เปิดรับ ${sentCount} เครื่อง)`);
+      if (titleInput) titleInput.value = '';
+      if (bodyInput) bodyInput.value = '';
+      await fetchStatus();
+    } catch (err) {
+      alert('⚠️ ส่งข้อความไม่สำเร็จ: ' + err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🚀 ส่งแจ้งเตือนเข้าอุปกรณ์ทันที'; }
+    }
+  };
+
+  // ============================================================
+  // 5. Registered Devices Table Management
+  // ============================================================
+  function renderDevicesTable(devices) {
+    const tbody = document.getElementById('adminDevicesTableBody');
+    const countEl = document.getElementById('adminTotalDevicesCount');
+    if (!tbody) return;
+
+    const list = devices || [];
+    const myId = getAdminNotifyModel().getDeviceId();
+
+    if (countEl) {
+      countEl.textContent = `${list.length} อุปกรณ์`;
+    }
+
+    if (list.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" style="text-align: center; color: var(--admin-text-muted); padding: 24px;">
+            ยังไม่มีอุปกรณ์ลงทะเบียนในระบบ (กดปุ่ม <strong>"🔔 เปิดรับแจ้งเตือนบนเครื่องนี้"</strong> ที่หน้าแอปหรือด้านบนเพื่อเชื่อมต่อทันที)
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = list.map(d => {
+      const isEnabled = d.enabled !== false;
+      const isMe = d.id === myId;
+      const dateStr = d.updatedAt
+        ? new Date(d.updatedAt).toLocaleString('th-TH')
+        : (d.createdAt ? new Date(d.createdAt).toLocaleString('th-TH') : '-');
+      const channelLabel = d.appId === '*' ? 'ทุกแชนแนล (*)' : (d.appId || 'my-webapp');
+
+      return `
+        <tr>
+          <td>
+            <strong>${escapeHtml(d.deviceName || 'อุปกรณ์')}</strong>
+            ${isMe ? '<span class="admin-badge-tag" style="margin-left: 4px; font-size: 0.65rem; background: rgba(99, 102, 241, 0.2); color: #818cf8;">เครื่องนี้</span>' : ''}
+            <span class="admin-badge-tag" style="margin-left: 6px; font-size: 0.68rem; background: ${isEnabled ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)'}; color: ${isEnabled ? '#10b981' : '#ef4444'}; border: 1px solid ${isEnabled ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'};">
+              ${isEnabled ? '🟢 เปิดรับ' : '🔴 ปิดอยู่'}
+            </span>
+          </td>
+          <td>
+            <code style="font-size: 0.75rem; background: var(--admin-surface); padding: 2px 6px; border-radius: 4px; border: 1px solid var(--admin-border);">
+              ${escapeHtml(String(d.id).length > 20 ? (String(d.id).substring(0, 18) + '...') : String(d.id))}
+            </code>
+          </td>
+          <td>
+            <span class="admin-badge-tag" style="font-size: 0.7rem; background: rgba(59, 130, 246, 0.2); color: #60a5fa;">
+              ${escapeHtml(channelLabel)}
+            </span>
+          </td>
+          <td>
+            <label class="admin-switch">
+              <input type="checkbox" ${isEnabled ? 'checked' : ''} onchange="toggleDeviceEnabled('${escapeHtml(d.id)}', this.checked)">
+              <span class="admin-slider"></span>
+            </label>
+          </td>
+          <td style="font-size: 0.8rem; color: var(--admin-text-muted);">
+            ${dateStr}
+          </td>
+          <td>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <button type="button" class="admin-btn primary" style="padding: 4px 10px; font-size: 0.75rem; white-space: nowrap;" onclick="sendTestToDevice('${escapeHtml(d.id)}', '${escapeHtml(d.deviceName)}')">
+                🚀 ส่งหาเครื่องนี้
+              </button>
+              <button type="button" class="admin-btn outline" style="padding: 4px 8px; font-size: 0.75rem; color: #ef4444;" onclick="deleteDevice('${escapeHtml(d.id)}')">
+                🗑️ ลบ
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  window.sendTestToDevice = async function (id, name) {
+    const ok = confirm(`ต้องการส่งข้อความและเสียงเตือนเจาะจงไปยัง "${name}" ใช่หรือไม่?`);
+    if (!ok) return;
+    try {
+      const res = await getAdminNotifyModel().send({
+        appId: getAppId(),
+        targetDeviceId: id,
+        title: `แจ้งเตือนถึง ${name}! 🔔`,
+        body: `สัญญาณทดสอบแจ้งเตือนและเสียงเตือนเฉพาะเครื่อง (${name}) จาก Admin Control Center`,
+        priority: 'high'
+      });
+      const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
+      alert(`✅ ส่งข้อความไปยัง "${name}" สำเร็จ! (ส่งเข้า ${sentCount} เครื่อง)`);
+      await fetchStatus();
+    } catch (err) {
+      alert('⚠️ ไม่สามารถส่งข้อความได้: ' + err.message);
+    }
+  };
+
+  window.toggleDeviceEnabled = async function (id, enabled) {
+    try {
+      await getAdminNotifyModel().setDeviceEnabled(id, enabled);
+      await fetchStatus();
+    } catch (err) {
+      alert('⚠️ เกิดข้อผิดพลาด: ' + err.message);
+      await fetchStatus();
+    }
+  };
+
+  window.deleteDevice = async function (id) {
+    if (!confirm('ยืนยันการลบอุปกรณ์นี้ออกจากระบบหรือไม่?\nเมื่อลบแล้ว อุปกรณ์นี้จะไม่ได้รับแจ้งเตือนอีกต่อไป')) return;
+    try {
+      await getAdminNotifyModel().removeDevice(id);
+      await fetchStatus();
+    } catch (err) {
+      alert('⚠️ ไม่สามารถลบอุปกรณ์ได้: ' + err.message);
+    }
+  };
+
+  window.sendAdminBroadcast = async function (e) {
+    const btn = e?.currentTarget || document.getElementById('adminBtnSendBcast');
+    const title = (document.getElementById('bcastTitle')?.value || '').trim();
+    const body = (document.getElementById('bcastBody')?.value || '').trim();
+    const priority = document.getElementById('bcastPriority')?.value || 'normal';
+    const targetDeviceId = document.getElementById('bcastTargetSelect')?.value || null;
+    const delaySeconds = Number(document.getElementById('bcastDelay')?.value) || 0;
+
+    if (!title || !body) {
+      alert('กรุณาระบุทั้งหัวข้อและข้อความรายละเอียด');
+      return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังส่งประกาศ...'; }
+    try {
+      const res = await getAdminNotifyModel().send({
+        appId: getAppId(),
+        targetDeviceId,
+        title,
+        body,
+        priority,
+        delaySeconds
+      });
+      if (res.scheduled) {
+        alert(`✅ ${res.message}`);
+      } else {
+        const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
+        alert(`✅ ส่งข้อความประกาศสำเร็จ! (ส่งเข้าอุปกรณ์ที่เปิดรับ ${sentCount} เครื่อง)`);
+      }
+      const tInput = document.getElementById('bcastTitle');
+      const bInput = document.getElementById('bcastBody');
+      if (tInput) tInput.value = '';
+      if (bInput) bInput.value = '';
+      await fetchStatus();
+    } catch (err) {
+      alert('⚠️ ส่งข้อความไม่สำเร็จ: ' + err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🚀 ยิงข้อความประกาศทันที'; }
+    }
+  };
+
+  // ============================================================
+  // 6. Master Relays Control
+  // ============================================================
+  window.setAdminRelay = async function (name, state) {
+    try {
+      await fetch(resolveApiUrl('/api/control'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ relay: name, state: Boolean(state) })
+      });
+      fetchStatus();
+    } catch (e) {
+      console.warn('Set relay error:', e);
+    }
+  };
+
+  // ============================================================
+  // 7. Sensor Simulator
+  // ============================================================
+  window.updateSimLabel = function (metric, val, unit) {
+    const el = document.getElementById(`simVal${metric.charAt(0).toUpperCase() + metric.slice(1)}`);
+    if (el) el.textContent = `${Number(val).toFixed(metric === 'temp' || metric === 'humid' ? 1 : 0)} ${unit}`;
+  };
+
+  window.applySimPreset = function (type) {
+    if (type === 'normal') {
+      document.getElementById('simRangeVoltage').value = 232.0;
+      document.getElementById('simRangeCurrent').value = 1.85;
+      document.getElementById('simRangePower').value = 420;
+      document.getElementById('simRangeEnergy').value = 1.25;
+      document.getElementById('simRangeFrequency').value = 50.0;
+      document.getElementById('simRangePf').value = 0.98;
+    } else if (type === 'overvoltage') {
+      document.getElementById('simRangeVoltage').value = 255.0;
+      document.getElementById('simRangeCurrent').value = 2.1;
+      document.getElementById('simRangePower').value = 520;
+      document.getElementById('simRangeEnergy').value = 1.30;
+      document.getElementById('simRangeFrequency').value = 50.1;
+      document.getElementById('simRangePf').value = 0.97;
+    } else if (type === 'overload') {
+      document.getElementById('simRangeVoltage').value = 228.5;
+      document.getElementById('simRangeCurrent').value = 13.0;
+      document.getElementById('simRangePower').value = 2800;
+      document.getElementById('simRangeEnergy').value = 2.50;
+      document.getElementById('simRangeFrequency').value = 49.9;
+      document.getElementById('simRangePf').value = 0.94;
+    }
+    updateSimLabel('voltage', document.getElementById('simRangeVoltage').value, 'V');
+    updateSimLabel('current', document.getElementById('simRangeCurrent').value, 'A');
+    updateSimLabel('power', document.getElementById('simRangePower').value, 'W');
+    updateSimLabel('energy', document.getElementById('simRangeEnergy').value, 'kWh');
+    updateSimLabel('frequency', document.getElementById('simRangeFrequency').value, 'Hz');
+    updateSimLabel('pf', document.getElementById('simRangePf').value, '');
+  };
+
+  window.submitSimulateTelemetry = async function () {
+    const voltage = Number(document.getElementById('simRangeVoltage').value);
+    const current = Number(document.getElementById('simRangeCurrent').value);
+    const power = Number(document.getElementById('simRangePower').value);
+    const energy = Number(document.getElementById('simRangeEnergy').value);
+    const frequency = Number(document.getElementById('simRangeFrequency').value);
+    const pf = Number(document.getElementById('simRangePf').value);
+
+    try {
+      let res = await fetch(resolveApiUrl('/api/simulate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voltage, current, power, energy, frequency, pf })
+      });
+      if (!res.ok) {
+        res = await fetch(resolveApiUrl('/api/telemetry'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId: 'esp32-simulator', voltage, current, power, energy, frequency, pf })
+        });
+      }
+      if (res.ok) {
+        alert('🚀 ฉีดข้อมูลจำลอง PZEM-004T เข้าสู่ระบบสำเร็จ! ระบบจะอัปเดตตัวเลข กราฟ และประเมินแจ้งเตือนทันที');
+        fetchStatus();
+      }
+    } catch (e) {
+      alert('⚠️ เกิดข้อผิดพลาดในการจำลอง: ' + e.message);
+    }
+  };
+
+  // ============================================================
+  // 8. Thresholds & Presets
+  // ============================================================
+  window.saveAdminTargets = async function () {
+    const payload = {
+      voltageMin: Number(document.getElementById('targetVoltageMin').value),
+      voltageMax: Number(document.getElementById('targetVoltageMax').value),
+      currentMax: Number(document.getElementById('targetCurrentMax').value),
+      powerMax: Number(document.getElementById('targetPowerMax').value),
+      freqMin: Number(document.getElementById('targetFreqMin').value),
+      freqMax: Number(document.getElementById('targetFreqMax').value),
+      pfMin: Number(document.getElementById('targetPfMin').value),
+      energyMax: Number(document.getElementById('targetEnergyMax').value),
+      tariffRate: Number(document.getElementById('targetTariffRate').value)
+    };
+
+    try {
+      localStorage.setItem('iot_admin_targets_v1', JSON.stringify(payload));
+      await fetch(resolveApiUrl('/api/targets'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      alert('💾 บันทึกเกณฑ์ความปลอดภัยไฟฟ้าเรียบร้อยแล้ว!');
+      fetchStatus();
+    } catch (e) {
+      alert('💾 บันทึกเกณฑ์ความปลอดภัยลงในระบบเรียบร้อยแล้ว!');
+    }
+  };
+
+  window.applyPowerPreset = function (preset) {
+    if (preset === 'light5a') {
+      document.getElementById('targetVoltageMin').value = 200;
+      document.getElementById('targetVoltageMax').value = 245;
+      document.getElementById('targetCurrentMax').value = 5.0;
+      document.getElementById('targetPowerMax').value = 1100;
+    } else if (preset === 'home10a') {
+      document.getElementById('targetVoltageMin').value = 200;
+      document.getElementById('targetVoltageMax').value = 245;
+      document.getElementById('targetCurrentMax').value = 10.0;
+      document.getElementById('targetPowerMax').value = 2200;
+    } else if (preset === 'heavy20a') {
+      document.getElementById('targetVoltageMin').value = 195;
+      document.getElementById('targetVoltageMax').value = 248;
+      document.getElementById('targetCurrentMax').value = 20.0;
+      document.getElementById('targetPowerMax').value = 4400;
+    }
+    saveAdminTargets();
+  };
+
+  // ============================================================
+  // 9. Cloud Infrastructure
+  // ============================================================
+  window.saveAdminFirebaseUrl = function () {
+    const input = document.getElementById('adminFirebaseUrlInput');
+    const val = (input ? input.value : '').trim();
+    if (val && !val.startsWith('https://')) {
+      alert('URL ของ Firebase ต้องขึ้นต้นด้วย https://');
+      return;
+    }
+    if (val) {
+      localStorage.setItem('iot_firebase_url', val);
+      alert('💾 บันทึกการตั้งค่า Firebase Realtime Database แล้ว');
+    } else {
+      localStorage.removeItem('iot_firebase_url');
+      alert('ลบค่า Firebase URL แล้ว');
+    }
+  };
+
+  function initFirebaseUrl() {
+    const input = document.getElementById('adminFirebaseUrlInput');
+    if (input) {
+      input.value = localStorage.getItem('iot_firebase_url') || '';
+    }
+  }
+
+  // ============================================================
+  // 10. Data Logs & CSV Export
+  // ============================================================
+  function renderLogsTable(data, devices = []) {
+    const tbody = document.getElementById('adminLogsTableBody');
+    if (!tbody) return;
+
+    const model = getAdminNotifyModel();
+    const combined = [];
+    const seenKeys = new Set();
+
+    const pushLog = (item) => {
+      if (!item) return;
+      const rawBody = item.body || item.desc || '';
+      const parsed = window.NotifyModel.parseTargetTag(rawBody);
+      const cleanBody = parsed.cleanBody;
+      const targetId = item.targetDeviceId || parsed.targetDeviceId || null;
+      const ts = item.time || (item.createdAt ? new Date(item.createdAt).getTime() : Date.now());
+      const dedupKey = `${item.title}|${cleanBody}|${Math.floor(ts / 5000)}`;
+      if (seenKeys.has(dedupKey)) return;
+      seenKeys.add(dedupKey);
+
+      let targetLabel = '';
+      if (targetId) {
+        const dev = devices.find(d => d.id === targetId);
+        targetLabel = ` [ส่งเฉพาะ: ${dev ? dev.deviceName : targetId}]`;
+      } else if (item.delivery) {
+        targetLabel = ` (ส่งเข้า ${item.delivery.sentCount}/${item.delivery.totalTargets} เครื่อง)`;
+      }
+
+      combined.push({
+        time: ts,
+        title: item.title || 'แจ้งเตือนระบบ',
+        body: cleanBody + targetLabel,
+        isWarn: item.priority === 'high' || item.type === 'warning',
+        appIcon: item.appIcon || '🔔',
+        appName: item.appName || item.appId || 'IoT WebApp'
+      });
+    };
+
+    if (data && Array.isArray(data.messages)) data.messages.forEach(pushLog);
+    if (data && Array.isArray(data.notifications)) data.notifications.forEach(pushLog);
+    model.getSharedMessages().forEach(pushLog);
+
+    combined.sort((a, b) => b.time - a.time);
+
+    if (combined.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="4" style="text-align: center; color: var(--admin-text-muted); padding: 24px;">
+            ไม่มีบันทึกเหตุการณ์ในระบบ
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = combined.slice(0, 50).map(item => {
+      const timeStr = new Date(item.time).toLocaleString('th-TH');
+      return `
+        <tr>
+          <td style="white-space: nowrap; font-size: 0.8rem; color: var(--admin-text-muted);">${timeStr}</td>
+          <td>
+            <span class="admin-status-pill ${item.isWarn ? 'offline' : 'online'}" style="font-size: 0.72rem;">
+              ${escapeHtml(item.appIcon)} ${escapeHtml(item.appName)}
+            </span>
+          </td>
+          <td><strong>${escapeHtml(item.title)}</strong></td>
+          <td style="color: var(--admin-text-muted); font-size: 0.82rem;">${escapeHtml(item.body)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  window.downloadCsvExport = function () {
+    window.open(resolveApiUrl('/api/export/csv'), '_blank');
+  };
+
+  window.seedDemoHistory = async function (days) {
+    if (!confirm(`คุณต้องการสร้างข้อมูลจำลองประวัติย้อนหลัง ${days} วันใช่หรือไม่?`)) return;
+    try {
+      const res = await fetch(resolveApiUrl('/api/history/seed-demo'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ days })
+      });
+      if (res.ok) {
+        alert(`🌱 สร้างข้อมูลจำลองย้อนหลัง ${days} วันเรียบร้อยแล้ว!`);
+        fetchStatus();
+      }
+    } catch (e) {
+      alert('⚠️ ผิดพลาด: ' + e.message);
+    }
+  };
+
+  window.clearServerNotifications = async function () {
+    if (!confirm('คุณต้องการล้างประวัติการแจ้งเตือนทั้งหมดใช่หรือไม่?')) return;
+    try {
+      getAdminNotifyModel().saveSharedMessages([]);
+      await Promise.allSettled([
+        fetch(resolveApiUrl('/api/messages?appId=*'), { method: 'DELETE' }),
+        fetch(resolveApiUrl('/api/notifications/clear'), { method: 'POST' })
+      ]);
+      alert('🗑️ ล้างประวัติแจ้งเตือนสำเร็จ');
+      fetchStatus();
+    } catch (e) {
+      alert('⚠️ เกิดข้อผิดพลาด: ' + e.message);
+    }
+  };
+
+  window.copyToClipboard = function (text) {
+    if (!text) return;
+    navigator.clipboard.writeText(text).then(() => {
+      alert('📋 คัดลอกลงคลิปบอร์ดแล้ว: ' + text);
+    }).catch(() => {
+      prompt('คัดลอกข้อความด้านล่าง:', text);
+    });
+  };
+
+  window.refreshAdminData = function () {
+    fetchStatus();
+  };
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function initAdminDashboard() {
+    initTheme();
+    initFirebaseUrl();
+    const model = getAdminNotifyModel();
+
+    model.onMessage(() => {
+      renderAdminData(currentAdminData || {});
+    });
+
+    fetchStatus();
+
+    if (!pollInterval) {
+      pollInterval = setInterval(fetchStatus, 2500);
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    if (checkAdminAuth()) {
+      initAdminDashboard();
+    }
+  });
+
+})(window);

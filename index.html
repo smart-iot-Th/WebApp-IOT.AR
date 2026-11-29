@@ -1,36 +1,35 @@
 <!DOCTYPE html>
-<html lang="th" data-theme="light">
+<html lang="th" data-theme="dark">
 
 <head>
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>IoT WebApp - Connected Devices</title>
-  <meta name="description" content="ระบบควบคุมและติดตามอุปกรณ์อัจฉริยะ IoT WebApp (Smart Connected Devices Dashboard)">
+  <title>Smart Power IoT - ระบบวัดพลังงานไฟฟ้า PZEM-004T</title>
+  <meta name="description" content="ระบบวัดพลังงานไฟฟ้า PZEM-004T และควบคุมอุปกรณ์อัจฉริยะ Smart Power IoT">
 
   <!-- PWA Standalone & Theme Meta Tags -->
-  <meta name="theme-color" content="#2563eb" id="metaThemeColor">
+  <meta name="theme-color" content="#060b16" id="metaThemeColor">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="IoT WebApp">
-  <meta name="application-name" content="IoT WebApp">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Smart Power">
+  <meta name="application-name" content="Smart Power IoT">
 
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="assets/icons/favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
 
-  <!-- Google Fonts: Kanit & Outfit -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
     href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
     rel="stylesheet">
 
-  <!-- Stylesheets -->
-  <link rel="stylesheet" href="css/style.css?v=4.0">
-  <link rel="stylesheet" href="css/components.css?v=4.0">
+  <link rel="stylesheet" href="css/style.css?v=5.1">
+  <link rel="stylesheet" href="css/components.css?v=5.1">
+  <link rel="stylesheet" href="css/power-ui.css?v=5.1">
 </head>
 
 <body>
@@ -40,47 +39,42 @@
     <div class="splash-container">
       <div class="splash-logo-wrapper">
         <div class="splash-glow-ring"></div>
-        <img src="assets/icons/icon-512.png" alt="โลโก้ IoT WebApp" class="splash-logo-img">
+        <img src="assets/icons/icon-512.png" alt="โลโก้ Smart Power IoT" class="splash-logo-img">
       </div>
 
       <div class="splash-text-group">
-        <h1 class="splash-brand-title">IoT WebApp</h1>
-        <p class="splash-brand-subtitle">เชื่อมต่อทุกอุปกรณ์ ให้ชีวิตง่ายขึ้น</p>
+        <h1 class="splash-brand-title">Smart Power IoT</h1>
+        <p class="splash-brand-subtitle">ระบบวัดพลังงานไฟฟ้า PZEM-004T &amp; แจ้งเตือนอัจฉริยะ</p>
       </div>
 
-      <!-- Modern Loading Progress Bar & Status -->
       <div class="splash-loader-area">
         <div class="splash-progress-track">
           <div class="splash-progress-fill" id="splashProgressFill"></div>
         </div>
         <div class="splash-status-row">
           <span class="splash-status-dot"></span>
-          <span class="splash-status-text" id="splashStatusText">กำลังเริ่มต้นระบบ...</span>
+          <span class="splash-status-text" id="splashStatusText">กำลังเชื่อมต่อระบบวัดพลังงาน...</span>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- ================= SCREEN 0: เข้าสู่ระบบ (LOGIN SCREEN - Matching Image 2) ================= -->
+  <!-- ================= SCREEN 0: LOGIN SCREEN ================= -->
   <div id="appLoginScreen" class="app-login-screen" aria-label="หน้าต่างเข้าสู่ระบบ">
     <div class="login-viewport">
-
-      <!-- Hero Banner & Illustration -->
       <div class="login-hero">
-        <h1 class="login-brand-title">IoT WebApp</h1>
-        <p class="login-brand-subtitle">เชื่อมต่อทุกอุปกรณ์ ให้ชีวิตง่ายขึ้น</p>
-        <img src="assets/login_hero.png" alt="Smart Home IoT Connected Devices" class="login-hero-illustration">
+        <h1 class="login-brand-title">Smart Power IoT</h1>
+        <p class="login-brand-subtitle">ติดตามค่าไฟเรียลไทม์ ควบคุมโหลด และแจ้งเตือนความปลอดภัย</p>
+        <img src="assets/login_hero.png" alt="Smart Power IoT" class="login-hero-illustration">
       </div>
 
-      <!-- Login Card (Bottom Sheet) -->
       <div class="login-card">
         <div class="login-header-group">
           <h2 class="login-form-title">เข้าสู่ระบบ</h2>
-          <p class="login-form-desc">กรุณาใส่ข้อมูลเพื่อเข้าสู่บัญชีของคุณ</p>
+          <p class="login-form-desc">เข้าสู่แผงควบคุมพลังงานไฟฟ้า PZEM-004T</p>
         </div>
 
         <form id="loginForm" onsubmit="handleLoginSubmit(event)">
-          <!-- Email or Username Input -->
           <div class="login-input-group">
             <span class="login-input-icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -88,11 +82,9 @@
                 <circle cx="12" cy="7" r="4"></circle>
               </svg>
             </span>
-            <input type="text" id="loginUsername" placeholder="อีเมลหรือชื่อผู้ใช้" value="admin@iotwebapp.com"
-              required>
+            <input type="text" id="loginUsername" placeholder="อีเมลหรือชื่อผู้ใช้" value="admin@smartpower.iot" required>
           </div>
 
-          <!-- Password Input -->
           <div class="login-input-group">
             <span class="login-input-icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -102,1372 +94,808 @@
             </span>
             <input type="password" id="loginPassword" placeholder="รหัสผ่าน" value="12345678" required>
             <button type="button" class="login-eye-btn" onclick="togglePasswordVisibility()" title="แสดง/ซ่อนรหัสผ่าน">
-              <svg id="eyeIconOpen" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
+              <svg id="eyeIconOpen" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                 <circle cx="12" cy="12" r="4"></circle>
               </svg>
-              <svg id="eyeIconClosed" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2" style="display: none;">
-                <path
-                  d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24">
-                </path>
+              <svg id="eyeIconClosed" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display: none;">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
                 <line x1="1" y1="1" x2="23" y2="23"></line>
               </svg>
             </button>
           </div>
 
-          <!-- Options Row -->
           <div class="login-options-row">
-            <label class="remember-checkbox-label">
+            <label class="login-remember-label">
               <input type="checkbox" id="rememberMe" checked>
               <span>จำฉันไว้</span>
             </label>
-            <a href="javascript:void(0)" onclick="alert('ระบบจำลอง: รหัสผ่านเริ่มต้นคือ 12345678')"
-              class="forgot-password-link">ลืมรหัสผ่าน?</a>
+            <a href="javascript:void(0)" class="login-forgot-link" onclick="alert('กรุณาติดต่อผู้ดูแลระบบเพื่อรีเซ็ตรหัสผ่าน')">ลืมรหัสผ่าน?</a>
           </div>
 
-          <!-- Submit Button -->
           <button type="submit" class="btn-login-submit" id="btnLoginSubmit">
             <span>เข้าสู่ระบบ</span>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-              <polyline points="12 5 19 12 12 19"></polyline>
-            </svg>
+          </button>
+
+          <button type="button" class="btn-guest-login" onclick="quickGuestLogin()">
+            <span>⚡ เข้าดูแดชบอร์ดทันที (Demo / Guest)</span>
           </button>
         </form>
-
-        <!-- Divider -->
-        <div class="login-divider">
-          <span>หรือ</span>
-        </div>
-
-        <!-- Google Sign-in Button -->
-        <button type="button" class="btn-google-login" onclick="quickGuestLogin()">
-          <svg class="google-icon" viewBox="0 0 24 24">
-            <path fill="#4285F4"
-              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-            <path fill="#34A853"
-              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-            <path fill="#FBBC05"
-              d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-            <path fill="#EA4335"
-              d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-          </svg>
-          <span>เข้าสู่ระบบด้วย Google</span>
-        </button>
-
-        <!-- Register Link -->
-        <div class="login-register-footer">
-          <span>ยังไม่มีบัญชี?</span>
-          <a href="javascript:void(0)" onclick="quickGuestLogin()">ลงทะเบียน</a>
-        </div>
       </div>
-
     </div>
   </div>
 
+  <!-- ================= MAIN APP VIEWPORT ================= -->
   <div class="app-viewport">
-
-    <!-- Main Scrollable App Container -->
     <main class="app-body" id="appBody">
 
-      <!-- ================= SCREEN 1: หน้าแรก (HOME) ================= -->
+      <!-- ============ TAB 1: POWER DASHBOARD (HOME) ============ -->
       <section class="tab-panel active" id="tab-home">
-        <!-- Top App Bar -->
-        <div class="tab-header">
-          <div class="tab-header-left">
-            <span class="greeting-sub">สวัสดีครับ 👋</span>
-            <h1 class="greeting-title">IoT WebApp</h1>
+        <div class="power-hero-card">
+          <div class="power-hero-top">
+            <div class="power-hero-title">
+              <span>⚡ กำลังไฟฟ้าใช้งานจริง (PZEM-004T)</span>
+            </div>
+            <div class="banner-status-badge offline" id="homeConnBadge">
+              <span class="banner-status-dot offline" id="homeConnDot"></span>
+              <span id="homeConnText">รอเชื่อมต่อ ESP32</span>
+            </div>
           </div>
-          <button class="header-action-btn" type="button" onclick="switchTab('notif')" title="การแจ้งเตือน">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-            </svg>
-            <span class="badge-dot"></span>
-          </button>
+
+          <div class="power-hero-main">
+            <div class="power-hero-watts" id="heroPowerValue">-- <small>W</small></div>
+            <div class="power-hero-cost">
+              <span class="power-hero-cost-label">ประมาณการค่าไฟสะสม</span>
+              <span class="power-hero-cost-val" id="heroEstCost">฿0.00</span>
+            </div>
+          </div>
+
+          <div class="power-load-track">
+            <div class="power-load-fill" id="heroLoadBarFill"></div>
+          </div>
+
+          <div class="power-hero-footer">
+            <span id="heroLoadPercentText">โหลดใช้งาน: 0% ของพิกัด 2,200 W</span>
+            <span id="heroTariffText">อัตรา 4.20 ฿/หน่วย</span>
+          </div>
         </div>
 
-        <!-- IoT Connected Devices Banner Card -->
-        <div class="iot-banner-card">
-          <img src="assets/iot_banner.png" alt="IoT WebApp Connected Devices" class="iot-banner-img">
-          <div class="banner-status-badge offline" id="homeConnBadge">
-            <span class="banner-status-dot offline" id="homeConnDot"></span>
-            <span id="homeConnText">ออฟไลน์ (รอเชื่อมต่อ ESP32)</span>
+        <h2 class="section-title">ค่าพารามิเตอร์ไฟฟ้า (6 ค่าหลัก)</h2>
+
+        <div class="pzem-grid-6">
+          <!-- 1. Voltage -->
+          <div class="pzem-card">
+            <div class="pzem-card-head">
+              <div class="pzem-icon-badge volt">⚡</div>
+              <span class="pzem-status-chip" id="chipVoltage">รอข้อมูล</span>
+            </div>
+            <div class="pzem-label">แรงดันไฟฟ้า (Voltage)</div>
+            <div class="pzem-value" id="sensorVoltage">-- V</div>
+          </div>
+
+          <!-- 2. Current -->
+          <div class="pzem-card">
+            <div class="pzem-card-head">
+              <div class="pzem-icon-badge curr">🔌</div>
+              <span class="pzem-status-chip" id="chipCurrent">รอข้อมูล</span>
+            </div>
+            <div class="pzem-label">กระแสไฟฟ้า (Current)</div>
+            <div class="pzem-value" id="sensorCurrent">-- A</div>
+          </div>
+
+          <!-- 3. Power -->
+          <div class="pzem-card">
+            <div class="pzem-card-head">
+              <div class="pzem-icon-badge power">💡</div>
+              <span class="pzem-status-chip" id="chipPower">รอข้อมูล</span>
+            </div>
+            <div class="pzem-label">กำลังไฟฟ้า (Power)</div>
+            <div class="pzem-value" id="sensorPower">-- W</div>
+          </div>
+
+          <!-- 4. Energy -->
+          <div class="pzem-card">
+            <div class="pzem-card-head">
+              <div class="pzem-icon-badge energy">🔋</div>
+              <span class="pzem-status-chip" id="chipEnergy">สะสม</span>
+            </div>
+            <div class="pzem-label">พลังงานสะสม (Energy)</div>
+            <div class="pzem-value" id="sensorEnergy">-- kWh</div>
+          </div>
+
+          <!-- 5. Frequency -->
+          <div class="pzem-card">
+            <div class="pzem-card-head">
+              <div class="pzem-icon-badge freq">〰️</div>
+              <span class="pzem-status-chip" id="chipFrequency">รอข้อมูล</span>
+            </div>
+            <div class="pzem-label">ความถี่ (Frequency)</div>
+            <div class="pzem-value" id="sensorFrequency">-- Hz</div>
+          </div>
+
+          <!-- 6. Power Factor -->
+          <div class="pzem-card">
+            <div class="pzem-card-head">
+              <div class="pzem-icon-badge pf">🎯</div>
+              <span class="pzem-status-chip" id="chipPf">รอข้อมูล</span>
+            </div>
+            <div class="pzem-label">ตัวประกอบกำลัง (PF)</div>
+            <div class="pzem-value" id="sensorPf">--</div>
           </div>
         </div>
 
-        <!-- 2x2 Sensor Cards Grid -->
-        <div class="sensor-grid">
-          <!-- Card 1: อุณหภูมิ -->
-          <div class="sensor-card">
-            <div class="sensor-icon-wrap temp">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"></path>
-              </svg>
-            </div>
-            <div class="sensor-label">อุณหภูมิ</div>
-            <div class="sensor-val" id="sensorTemp">-- °C</div>
-            <div class="sensor-target-pill">24 - 28 °C</div>
+        <!-- Quick Relay Status Strip -->
+        <div class="quick-relay-strip">
+          <div class="quick-relay-header">
+            <span class="quick-relay-title">🔌 สถานะสวิตช์โหลดด่วน (Relay 1–4)</span>
+            <a href="javascript:void(0)" onclick="switchTab('control')" style="font-size: 0.78rem; color: var(--primary); text-decoration: none;">จัดการทั้งหมด &gt;</a>
           </div>
-
-          <!-- Card 2: ความชื้น -->
-          <div class="sensor-card">
-            <div class="sensor-icon-wrap humid">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
-              </svg>
-            </div>
-            <div class="sensor-label">ความชื้น</div>
-            <div class="sensor-val" id="sensorHumid">-- %</div>
-            <div class="sensor-target-pill">80 - 90 %</div>
-          </div>
-
-          <!-- Card 3: CO2 -->
-          <div class="sensor-card">
-            <div class="sensor-icon-wrap co2">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
-              </svg>
-            </div>
-            <div class="sensor-label">CO₂</div>
-            <div class="sensor-val" id="sensorCo2">-- ppm</div>
-            <div class="sensor-target-pill">&lt; 1,000 ppm</div>
-          </div>
-
-          <!-- Card 4: แสงสว่าง -->
-          <div class="sensor-card">
-            <div class="sensor-icon-wrap lux">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <circle cx="12" cy="12" r="4"></circle>
-                <path d="M12 2v2"></path>
-                <path d="M12 20v2"></path>
-                <path d="M4.93 4.93l1.41 1.41"></path>
-                <path d="M17.66 17.66l1.41 1.41"></path>
-                <path d="M2 12h2"></path>
-                <path d="M20 12h2"></path>
-                <path d="M6.34 17.66l-1.41 1.41"></path>
-                <path d="M19.07 4.93l-1.41 1.41"></path>
-              </svg>
-            </div>
-            <div class="sensor-label">แสงสว่าง</div>
-            <div class="sensor-val" id="sensorLux">-- lux</div>
-            <div class="sensor-target-pill">200 - 1,000 lux</div>
+          <div class="quick-relay-pills">
+            <button type="button" class="quick-relay-pill" id="quickPillRelay1" onclick="toggleQuickRelay('relay1')">
+              <span class="quick-relay-pill-name" id="quickNameRelay1">ช่อง 1</span>
+              <span class="quick-relay-pill-state" id="quickStateRelay1">ปิด</span>
+            </button>
+            <button type="button" class="quick-relay-pill" id="quickPillRelay2" onclick="toggleQuickRelay('relay2')">
+              <span class="quick-relay-pill-name" id="quickNameRelay2">ช่อง 2</span>
+              <span class="quick-relay-pill-state" id="quickStateRelay2">ปิด</span>
+            </button>
+            <button type="button" class="quick-relay-pill" id="quickPillRelay3" onclick="toggleQuickRelay('relay3')">
+              <span class="quick-relay-pill-name" id="quickNameRelay3">ช่อง 3</span>
+              <span class="quick-relay-pill-state" id="quickStateRelay3">ปิด</span>
+            </button>
+            <button type="button" class="quick-relay-pill" id="quickPillRelay4" onclick="toggleQuickRelay('relay4')">
+              <span class="quick-relay-pill-name" id="quickNameRelay4">ช่อง 4</span>
+              <span class="quick-relay-pill-state" id="quickStateRelay4">ปิด</span>
+            </button>
           </div>
         </div>
       </section>
 
-      <!-- ================= SCREEN 2: ควบคุม (CONTROL) ================= -->
+      <!-- ============ TAB 2: CONTROL SYSTEM ============ -->
       <section class="tab-panel" id="tab-control">
-        <div class="tab-header">
-          <h1 class="greeting-title">ควบคุมระบบ</h1>
+        <header class="page-header">
+          <h1 class="page-title">ควบคุมเบรกเกอร์ &amp; รีเลย์</h1>
+        </header>
+
+        <div class="mode-selector">
+          <button type="button" class="mode-btn active" id="btnModeAuto" onclick="setControlMode('auto')">อัตโนมัติ (Auto)</button>
+          <button type="button" class="mode-btn" id="btnModeManual" onclick="setControlMode('manual')">กำหนดเอง (Manual)</button>
         </div>
 
-        <!-- Mode Segmented Switch -->
-        <div class="segmented-switch">
-          <button class="segment-btn active" id="btnModeAuto" type="button"
-            onclick="setControlMode('auto')">อัตโนมัติ</button>
-          <button class="segment-btn" id="btnModeManual" type="button"
-            onclick="setControlMode('manual')">กำหนดเอง</button>
-        </div>
+        <h2 class="section-title">สวิตช์ควบคุมโหลด 4 ช่อง (Relay 1–4)</h2>
 
-        <!-- Devices Toggle Card -->
-        <div class="control-card-group">
-          <!-- Device 1: ระบบพ่นหมอก -->
-          <div class="control-row">
-            <div class="control-left">
-              <div class="control-icon fog">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
-                </svg>
+        <div class="control-list">
+          <div class="control-item">
+            <div class="control-item-left">
+              <div class="control-icon-box" style="color: var(--curr-color);">⚡</div>
+              <div>
+                <div class="control-label" id="labelRelay1">อุปกรณ์ช่องที่ 1</div>
+                <div class="schedule-days-text" style="font-size:0.75rem;">Relay Channel 1 • <span id="badge-relay1">ปิด</span></div>
               </div>
-              <span class="control-name">ระบบพ่นหมอก</span>
             </div>
             <label class="switch">
-              <input type="checkbox" id="switchFogger" checked onchange="toggleDevice('fogger', this.checked)">
+              <input type="checkbox" id="switchRelay1" onchange="toggleDevice('relay1', this.checked)">
               <span class="slider"></span>
             </label>
           </div>
 
-          <!-- Device 2: พัดลมระบายอากาศ -->
-          <div class="control-row">
-            <div class="control-left">
-              <div class="control-icon fan">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"></path>
-                  <path d="M12 9c0 -3.5 2.5 -5 5 -5c0 3.5 -2 5.5 -5 5z"></path>
-                  <path d="M15 12c3.5 0 5 2.5 5 5c-3.5 0 -5.5 -2 -5 -5z"></path>
-                  <path d="M12 15c0 3.5 -2.5 5 -5 5c0 -3.5 2 -5.5 5 -5z"></path>
-                  <path d="M9 12c-3.5 0 -5 -2.5 -5 -5c3.5 0 5.5 2 5 5z"></path>
-                </svg>
+          <div class="control-item">
+            <div class="control-item-left">
+              <div class="control-icon-box" style="color: var(--volt-color);">🔌</div>
+              <div>
+                <div class="control-label" id="labelRelay2">อุปกรณ์ช่องที่ 2</div>
+                <div class="schedule-days-text" style="font-size:0.75rem;">Relay Channel 2 • <span id="badge-relay2">ปิด</span></div>
               </div>
-              <span class="control-name">พัดลมระบายอากาศ</span>
             </div>
             <label class="switch">
-              <input type="checkbox" id="switchFan" checked onchange="toggleDevice('fan', this.checked)">
+              <input type="checkbox" id="switchRelay2" onchange="toggleDevice('relay2', this.checked)">
               <span class="slider"></span>
             </label>
           </div>
 
-          <!-- Device 3: ไฟส่องสว่าง -->
-          <div class="control-row">
-            <div class="control-left">
-              <div class="control-icon light">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M9 18h6"></path>
-                  <path d="M10 22h4"></path>
-                  <path d="M12 2a7 7 0 0 0-7 7c0 2.5 1.5 4.5 3 6h8c1.5-1.5 3-3.5 3-6a7 7 0 0 0-7-7z"></path>
-                </svg>
+          <div class="control-item">
+            <div class="control-item-left">
+              <div class="control-icon-box" style="color: var(--energy-color);">💡</div>
+              <div>
+                <div class="control-label" id="labelRelay3">อุปกรณ์ช่องที่ 3</div>
+                <div class="schedule-days-text" style="font-size:0.75rem;">Relay Channel 3 • <span id="badge-relay3">ปิด</span></div>
               </div>
-              <span class="control-name">ไฟส่องสว่าง</span>
             </div>
             <label class="switch">
-              <input type="checkbox" id="switchLight" onchange="toggleDevice('light', this.checked)">
+              <input type="checkbox" id="switchRelay3" onchange="toggleDevice('relay3', this.checked)">
               <span class="slider"></span>
             </label>
           </div>
 
-          <!-- Device 4: ม่านพัดลมระบาย -->
-          <div class="control-row">
-            <div class="control-left">
-              <div class="control-icon curtain">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-                  <line x1="3" y1="9" x2="21" y2="9"></line>
-                  <line x1="3" y1="15" x2="21" y2="15"></line>
-                </svg>
+          <div class="control-item">
+            <div class="control-item-left">
+              <div class="control-icon-box" style="color: var(--freq-color);">🔋</div>
+              <div>
+                <div class="control-label" id="labelRelay4">อุปกรณ์ช่องที่ 4</div>
+                <div class="schedule-days-text" style="font-size:0.75rem;">Relay Channel 4 • <span id="badge-relay4">ปิด</span></div>
               </div>
-              <span class="control-name">ม่านพัดลมระบาย</span>
             </div>
             <label class="switch">
-              <input type="checkbox" id="switchCurtain" checked onchange="toggleDevice('curtain', this.checked)">
+              <input type="checkbox" id="switchRelay4" onchange="toggleDevice('relay4', this.checked)">
               <span class="slider"></span>
             </label>
           </div>
         </div>
 
-        <!-- Schedule / Timer Link Card -->
-        <div class="timer-link-card"
-          onclick="alert('ฟังก์ชันตั้งเวลา (Timer Schedule) พร้อมเชื่อมต่อบอร์ด IoT ในขั้นตอนต่อไป')">
-          <div class="timer-left">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.2">
+        <button type="button" class="btn-emergency-off" onclick="emergencyCutOffAll()">
+          <span>🛑 ปิดโหลดทั้งหมดฉุกเฉิน (Emergency Cutoff)</span>
+        </button>
+
+        <div class="schedule-link-row" onclick="switchTab('settings'); showSettingsView('schedule');" style="margin-top: 14px;">
+          <div class="schedule-link-left">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"></circle>
               <polyline points="12 6 12 12 16 14"></polyline>
             </svg>
-            <span class="timer-title">ตั้งเวลา</span>
+            <span>ตั้งเวลาเปิด-ปิดอัตโนมัติ (Schedule)</span>
           </div>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2.2">
-            <polyline points="9 18 15 12 9 6"></polyline>
-          </svg>
+          <span style="color: var(--text-muted);">&gt;</span>
         </div>
 
-        <!-- Save Button -->
-        <button class="btn-primary" type="button" onclick="saveControlSettings()">
-          <span>บันทึกการตั้งค่า</span>
-        </button>
+        <button type="button" class="btn-save-primary" onclick="saveControlSettings()">บันทึกสถานะควบคุม</button>
       </section>
 
-      <!-- ================= SCREEN 3: กราฟ (GRAPHS) ================= -->
+      <!-- ============ TAB 3: ENERGY ANALYTICS (GRAPHS) ============ -->
       <section class="tab-panel" id="tab-graph">
-        <div class="tab-header">
-          <h1 class="greeting-title">กราฟข้อมูล</h1>
+        <header class="page-header">
+          <h1 class="page-title">กราฟวิเคราะห์พลังงานไฟฟ้า</h1>
+        </header>
+
+        <div class="range-selector">
+          <button type="button" class="range-btn active" id="btnRange24h" onclick="setGraphRange('24h')">24 ชม.</button>
+          <button type="button" class="range-btn" id="btnRange7d" onclick="setGraphRange('7d')">7 วัน</button>
+          <button type="button" class="range-btn" id="btnRange30d" onclick="setGraphRange('30d')">30 วัน</button>
         </div>
 
-        <!-- Time Range Filter -->
-        <div class="segmented-switch">
-          <button class="segment-btn active" id="btnRange24h" type="button" onclick="setChartRange('24h')">24
-            ชม.</button>
-          <button class="segment-btn" id="btnRange7d" type="button" onclick="setChartRange('7d')">7 วัน</button>
-          <button class="segment-btn" id="btnRange30d" type="button" onclick="setChartRange('30d')">30 วัน</button>
-        </div>
-
-        <!-- Chart 1: อุณหภูมิ (°C) -->
-        <div class="chart-card" id="chartCardTemp">
+        <!-- 1. Power Chart (W) -->
+        <div class="chart-card" id="chartCardPower">
           <div class="chart-card-header">
-            <span class="chart-card-title">อุณหภูมิ (°C)</span>
-            <span class="chart-card-badge temp offline" id="chartBadgeTemp">รอข้อมูล...</span>
+            <h3 class="chart-card-title">กำลังไฟฟ้า (Power — W)</h3>
+            <span class="chart-card-badge power" id="chartBadgePower">รอข้อมูล...</span>
           </div>
-          <div class="chart-svg-wrap">
-            <svg class="chart-svg" id="svgChartTemp" viewBox="0 0 350 100" preserveAspectRatio="none">
+          <div class="chart-svg-wrapper" style="position: relative;">
+            <svg viewBox="0 0 360 124" class="chart-svg" id="svgChartPower">
               <defs>
-                <linearGradient id="gradTemp" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#ef4444" stop-opacity="0.35" />
-                  <stop offset="100%" stop-color="#ef4444" stop-opacity="0.0" />
+                <linearGradient id="gradPower" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ef4444" stop-opacity="0.3" />
+                  <stop offset="100%" stop-color="#ef4444" stop-opacity="0.02" />
                 </linearGradient>
               </defs>
-              <!-- Y-Axis Value Labels & Grids -->
-              <text class="chart-y-axis-label" id="yLabelTopTemp" x="4" y="23">35°C</text>
-              <line x1="46" y1="20" x2="346" y2="20" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <text class="chart-y-axis-label" id="yLabelMidTemp" x="4" y="53">25°C</text>
-              <line x1="46" y1="50" x2="346" y2="50" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <text class="chart-y-axis-label" id="yLabelBotTemp" x="4" y="83">15°C</text>
-              <line x1="46" y1="80" x2="346" y2="80" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <line x1="46" y1="12" x2="46" y2="88" stroke="var(--border-subtle)" stroke-width="1" />
-              <!-- Data Plots -->
-              <path id="pathTempArea" d="" fill="url(#gradTemp)" />
-              <path id="pathTempLine" d="" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" />
-              <g id="pointsTemp"></g>
+              <line x1="46" y1="20" x2="346" y2="20" class="chart-grid-line" />
+              <line x1="46" y1="50" x2="346" y2="50" class="chart-grid-line" />
+              <line x1="46" y1="80" x2="346" y2="80" class="chart-grid-line" />
+              <text x="40" y="24" text-anchor="end" class="chart-y-label" id="yLabelTopPower">--</text>
+              <text x="40" y="54" text-anchor="end" class="chart-y-label" id="yLabelMidPower">--</text>
+              <text x="40" y="84" text-anchor="end" class="chart-y-label" id="yLabelBotPower">--</text>
+              <path id="pathPowerArea" d="" fill="url(#gradPower)" />
+              <path id="pathPowerLine" d="" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+              <g id="pointsPower"></g>
+              <g id="axisPower" class="chart-axis-group"></g>
             </svg>
-            <div class="chart-empty-overlay" id="emptyChartTemp">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M3 3v18h18"></path>
-                <path d="M7 16l4-4 4 4 5-6" stroke-dasharray="3 3"></path>
-              </svg>
-              <span>รอรับข้อมูลจาก ESP32 (ออฟไลน์)</span>
-            </div>
-          </div>
-          <div class="chart-axis-labels" id="axisTemp">
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
+            <div class="chart-empty-overlay" id="emptyChartPower" style="display: none;"></div>
           </div>
         </div>
 
-        <!-- Chart 2: ความชื้น (%) -->
-        <div class="chart-card" id="chartCardHumid">
+        <!-- 2. Voltage Chart (V) -->
+        <div class="chart-card" id="chartCardVoltage">
           <div class="chart-card-header">
-            <span class="chart-card-title">ความชื้น (%)</span>
-            <span class="chart-card-badge humid offline" id="chartBadgeHumid">รอข้อมูล...</span>
+            <h3 class="chart-card-title">แรงดันไฟฟ้า (Voltage — V)</h3>
+            <span class="chart-card-badge volt" id="chartBadgeVoltage">รอข้อมูล...</span>
           </div>
-          <div class="chart-svg-wrap">
-            <svg class="chart-svg" id="svgChartHumid" viewBox="0 0 350 100" preserveAspectRatio="none">
+          <div class="chart-svg-wrapper" style="position: relative;">
+            <svg viewBox="0 0 360 124" class="chart-svg" id="svgChartVoltage">
               <defs>
-                <linearGradient id="gradHumid" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.35" />
-                  <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.0" />
+                <linearGradient id="gradVoltage" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.3" />
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.02" />
                 </linearGradient>
               </defs>
-              <!-- Y-Axis Value Labels & Grids -->
-              <text class="chart-y-axis-label" id="yLabelTopHumid" x="4" y="23">100%</text>
-              <line x1="46" y1="20" x2="346" y2="20" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <text class="chart-y-axis-label" id="yLabelMidHumid" x="4" y="53">60%</text>
-              <line x1="46" y1="50" x2="346" y2="50" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <text class="chart-y-axis-label" id="yLabelBotHumid" x="4" y="83">20%</text>
-              <line x1="46" y1="80" x2="346" y2="80" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <line x1="46" y1="12" x2="46" y2="88" stroke="var(--border-subtle)" stroke-width="1" />
-              <!-- Data Plots -->
-              <path id="pathHumidArea" d="" fill="url(#gradHumid)" />
-              <path id="pathHumidLine" d="" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" />
-              <g id="pointsHumid"></g>
+              <line x1="46" y1="20" x2="346" y2="20" class="chart-grid-line" />
+              <line x1="46" y1="50" x2="346" y2="50" class="chart-grid-line" />
+              <line x1="46" y1="80" x2="346" y2="80" class="chart-grid-line" />
+              <text x="40" y="24" text-anchor="end" class="chart-y-label" id="yLabelTopVoltage">--</text>
+              <text x="40" y="54" text-anchor="end" class="chart-y-label" id="yLabelMidVoltage">--</text>
+              <text x="40" y="84" text-anchor="end" class="chart-y-label" id="yLabelBotVoltage">--</text>
+              <path id="pathVoltageArea" d="" fill="url(#gradVoltage)" />
+              <path id="pathVoltageLine" d="" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+              <g id="pointsVoltage"></g>
+              <g id="axisVoltage" class="chart-axis-group"></g>
             </svg>
-            <div class="chart-empty-overlay" id="emptyChartHumid">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M3 3v18h18"></path>
-                <path d="M7 16l4-4 4 4 5-6" stroke-dasharray="3 3"></path>
-              </svg>
-              <span>รอรับข้อมูลจาก ESP32 (ออฟไลน์)</span>
-            </div>
-          </div>
-          <div class="chart-axis-labels" id="axisHumid">
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
+            <div class="chart-empty-overlay" id="emptyChartVoltage" style="display: none;"></div>
           </div>
         </div>
 
-        <!-- Chart 3: แสงสว่าง (lux) -->
-        <div class="chart-card" id="chartCardLux">
+        <!-- 3. Current Chart (A) -->
+        <div class="chart-card" id="chartCardCurrent">
           <div class="chart-card-header">
-            <span class="chart-card-title">แสงสว่าง (lux)</span>
-            <span class="chart-card-badge lux offline" id="chartBadgeLux">รอข้อมูล...</span>
+            <h3 class="chart-card-title">กระแสไฟฟ้า (Current — A)</h3>
+            <span class="chart-card-badge curr" id="chartBadgeCurrent">รอข้อมูล...</span>
           </div>
-          <div class="chart-svg-wrap">
-            <svg class="chart-svg" id="svgChartLux" viewBox="0 0 350 100" preserveAspectRatio="none">
+          <div class="chart-svg-wrapper" style="position: relative;">
+            <svg viewBox="0 0 360 124" class="chart-svg" id="svgChartCurrent">
               <defs>
-                <linearGradient id="gradLux" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.38" />
-                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.0" />
+                <linearGradient id="gradCurrent" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.3" />
+                  <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.02" />
                 </linearGradient>
               </defs>
-              <!-- Y-Axis Value Labels & Grids -->
-              <text class="chart-y-axis-label" id="yLabelTopLux" x="4" y="23">1000lx</text>
-              <line x1="46" y1="20" x2="346" y2="20" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <text class="chart-y-axis-label" id="yLabelMidLux" x="4" y="53">500lx</text>
-              <line x1="46" y1="50" x2="346" y2="50" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <text class="chart-y-axis-label" id="yLabelBotLux" x="4" y="83">0lx</text>
-              <line x1="46" y1="80" x2="346" y2="80" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <line x1="46" y1="12" x2="46" y2="88" stroke="var(--border-subtle)" stroke-width="1" />
-              <!-- Data Plots -->
-              <path id="pathLuxArea" d="" fill="url(#gradLux)" />
-              <path id="pathLuxLine" d="" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round" />
-              <g id="pointsLux"></g>
+              <line x1="46" y1="20" x2="346" y2="20" class="chart-grid-line" />
+              <line x1="46" y1="50" x2="346" y2="50" class="chart-grid-line" />
+              <line x1="46" y1="80" x2="346" y2="80" class="chart-grid-line" />
+              <text x="40" y="24" text-anchor="end" class="chart-y-label" id="yLabelTopCurrent">--</text>
+              <text x="40" y="54" text-anchor="end" class="chart-y-label" id="yLabelMidCurrent">--</text>
+              <text x="40" y="84" text-anchor="end" class="chart-y-label" id="yLabelBotCurrent">--</text>
+              <path id="pathCurrentArea" d="" fill="url(#gradCurrent)" />
+              <path id="pathCurrentLine" d="" fill="none" stroke="#0ea5e9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+              <g id="pointsCurrent"></g>
+              <g id="axisCurrent" class="chart-axis-group"></g>
             </svg>
-            <div class="chart-empty-overlay" id="emptyChartLux">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M3 3v18h18"></path>
-                <path d="M7 16l4-4 4 4 5-6" stroke-dasharray="3 3"></path>
-              </svg>
-              <span>รอรับข้อมูลจาก ESP32 (ออฟไลน์)</span>
-            </div>
-          </div>
-          <div class="chart-axis-labels" id="axisLux">
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
+            <div class="chart-empty-overlay" id="emptyChartCurrent" style="display: none;"></div>
           </div>
         </div>
 
-        <!-- Chart 4: คาร์บอนไดออกไซด์ (ppm) -->
-        <div class="chart-card" id="chartCardCo2">
+        <!-- 4. Energy Chart (kWh) -->
+        <div class="chart-card" id="chartCardEnergy">
           <div class="chart-card-header">
-            <span class="chart-card-title">คาร์บอนไดออกไซด์ (ppm)</span>
-            <span class="chart-card-badge co2 offline" id="chartBadgeCo2">รอข้อมูล...</span>
+            <h3 class="chart-card-title">พลังงานสะสม (Energy — kWh)</h3>
+            <span class="chart-card-badge energy" id="chartBadgeEnergy">รอข้อมูล...</span>
           </div>
-          <div class="chart-svg-wrap">
-            <svg class="chart-svg" id="svgChartCo2" viewBox="0 0 350 100" preserveAspectRatio="none">
+          <div class="chart-svg-wrapper" style="position: relative;">
+            <svg viewBox="0 0 360 124" class="chart-svg" id="svgChartEnergy">
               <defs>
-                <linearGradient id="gradCo2" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#10b981" stop-opacity="0.35" />
-                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.0" />
+                <linearGradient id="gradEnergy" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#10b981" stop-opacity="0.3" />
+                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.02" />
                 </linearGradient>
               </defs>
-              <!-- Y-Axis Value Labels & Grids -->
-              <text class="chart-y-axis-label" id="yLabelTopCo2" x="4" y="23">1600p</text>
-              <line x1="46" y1="20" x2="346" y2="20" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <text class="chart-y-axis-label" id="yLabelMidCo2" x="4" y="53">1000p</text>
-              <line x1="46" y1="50" x2="346" y2="50" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <text class="chart-y-axis-label" id="yLabelBotCo2" x="4" y="83">400p</text>
-              <line x1="46" y1="80" x2="346" y2="80" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-              <line x1="46" y1="12" x2="46" y2="88" stroke="var(--border-subtle)" stroke-width="1" />
-              <!-- Data Plots -->
-              <path id="pathCo2Area" d="" fill="url(#gradCo2)" />
-              <path id="pathCo2Line" d="" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" />
-              <g id="pointsCo2"></g>
+              <line x1="46" y1="20" x2="346" y2="20" class="chart-grid-line" />
+              <line x1="46" y1="50" x2="346" y2="50" class="chart-grid-line" />
+              <line x1="46" y1="80" x2="346" y2="80" class="chart-grid-line" />
+              <text x="40" y="24" text-anchor="end" class="chart-y-label" id="yLabelTopEnergy">--</text>
+              <text x="40" y="54" text-anchor="end" class="chart-y-label" id="yLabelMidEnergy">--</text>
+              <text x="40" y="84" text-anchor="end" class="chart-y-label" id="yLabelBotEnergy">--</text>
+              <path id="pathEnergyArea" d="" fill="url(#gradEnergy)" />
+              <path id="pathEnergyLine" d="" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+              <g id="pointsEnergy"></g>
+              <g id="axisEnergy" class="chart-axis-group"></g>
             </svg>
-            <div class="chart-empty-overlay" id="emptyChartCo2">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M3 3v18h18"></path>
-                <path d="M7 16l4-4 4 4 5-6" stroke-dasharray="3 3"></path>
-              </svg>
-              <span>รอรับข้อมูลจาก ESP32 (ออฟไลน์)</span>
-            </div>
-          </div>
-          <div class="chart-axis-labels" id="axisCo2">
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
-            <span>--:--</span>
+            <div class="chart-empty-overlay" id="emptyChartEnergy" style="display: none;"></div>
           </div>
         </div>
       </section>
 
-      <!-- ================= SCREEN 4: แจ้งเตือน (NOTIFICATIONS) ================= -->
+      <!-- ============ TAB 4: NOTIFICATIONS ============ -->
       <section class="tab-panel" id="tab-notif">
-        <div class="tab-header">
-          <h1 class="greeting-title">ประวัติการแจ้งเตือน</h1>
-          <button class="header-action-btn" type="button" onclick="switchTab('settings')" title="การตั้งค่า">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path
-                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
-              </path>
-            </svg>
-          </button>
-        </div>
+        <header class="page-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+          <div>
+            <h1 class="page-title" style="margin: 0;">แจ้งเตือนความปลอดภัย</h1>
+            <span class="notif-unread-badge" id="notifUnreadBadgeText">อ่านครบทั้งหมดแล้ว</span>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn-notif-action" onclick="markAllNotifsAsRead()" title="อ่านทั้งหมด">✓ อ่านทั้งหมด</button>
+            <button type="button" class="btn-notif-action danger" onclick="clearAllNotifs()" title="ล้างประวัติ">🗑️ ล้าง</button>
+          </div>
+        </header>
 
-        <!-- Clean User Notification Control Bar -->
-        <div class="user-notif-bar" id="deviceNotifBar">
-          <div class="user-notif-bar-header">
-            <div class="user-notif-info">
-              <div class="user-notif-icon-circle">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-                </svg>
-              </div>
-              <div class="user-notif-text-wrap">
-                <div class="user-notif-title">แจ้งเตือนบนอุปกรณ์นี้</div>
-                <div class="user-notif-sub">รับสัญญาณเตือนหน้าจอล็อค &amp; เสียงเตือน</div>
+        <div class="device-notif-bar" id="deviceNotifBar">
+          <div class="device-notif-top">
+            <div class="device-notif-info">
+              <div class="device-notif-icon">🔔</div>
+              <div>
+                <div class="device-notif-title">แจ้งเตือนหน้าจอล็อค &amp; เสียงเตือน</div>
+                <div class="notif-status-pill offline" id="notifSystemStatusBadge">
+                  <span class="notif-status-dot"></span>
+                  <span id="notifStatusText">เครื่องนี้ยังไม่เปิดรับ</span>
+                </div>
               </div>
             </div>
-            <div class="notif-status-pill offline" id="notifSystemStatusBadge">
-              <span class="status-pulse-dot"></span>
-              <span id="notifStatusText">กำลังตรวจสอบ...</span>
-            </div>
-          </div>
-          <button type="button" class="btn-push-toggle" id="btnTogglePushAlert" onclick="togglePushAlert()">
-            🔔 เปิดรับแจ้งเตือนบนเครื่องนี้
-          </button>
-        </div>
-
-        <!-- iOS PWA Installation Helper Hint (Shown only on iOS Safari before Add to Home Screen) -->
-        <div class="ios-pwa-tip" id="iosPushNoticeCard" style="display: none;">
-          <div class="ios-tip-header">
-            <span class="ios-tip-badge">🍎 สำหรับผู้ใช้ iPhone / iPad (iOS 16.4+)</span>
-          </div>
-          <div class="ios-tip-body">
-            ตามมาตรฐานความปลอดภัยของ Apple ในการรับการแจ้งเตือนขณะล็อคหน้าจอ ให้กดปุ่ม <strong>แชร์ [⎋]</strong> ใน
-            Safari แล้วเลือก <strong>"เพิ่มไปยังหน้าจอโฮม" (Add to Home Screen)</strong>
-            จากนั้นเปิดแอปจากหน้าจอหลักเพื่อกดเปิดการแจ้งเตือน
-          </div>
-        </div>
-
-        <!-- Filter Pills -->
-        <div class="filter-pills-row">
-          <button class="filter-pill active" id="btnFilterAll" type="button"
-            onclick="filterNotifs('all')">ทั้งหมด</button>
-          <button class="filter-pill" id="btnFilterWarn" type="button"
-            onclick="filterNotifs('warning')">คำเตือน</button>
-          <button class="filter-pill" id="btnFilterSys" type="button" onclick="filterNotifs('system')">ระบบ</button>
-          <button class="filter-pill" id="btnFilterMsg" type="button" onclick="filterNotifs('message')">ข้อความ</button>
-        </div>
-
-        <!-- Notification Actions Row (อ่านทั้งหมด / ล้างรายการ) -->
-        <div class="notif-actions-row">
-          <div class="notif-count-wrap">
-            <span class="notif-unread-tag" id="notifUnreadBadgeText">ยังไม่อ่าน 2 รายการ</span>
-          </div>
-          <div class="notif-actions-btns">
-            <button type="button" class="btn-notif-action" onclick="markAllNotifsAsRead()"
-              title="ทำเครื่องหมายว่าอ่านแล้วทั้งหมด">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-              อ่านทั้งหมด
-            </button>
-            <button type="button" class="btn-notif-action danger" onclick="clearAllNotifs()"
-              title="ล้างรายการประวัติทั้งหมด">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              </svg>
-              ล้างรายการ
+            <button type="button" class="btn-push-toggle" id="btnTogglePushAlert" onclick="togglePushAlert()">
+              🔔 เปิดรับแจ้งเตือนบนเครื่องนี้
             </button>
           </div>
+
+          <div class="ios-push-notice-card" id="iosPushNoticeCard" style="display: none;">
+            <strong>📱 สำหรับผู้ใช้ iPhone / iPad (iOS):</strong>
+            <p>กรุณากดปุ่ม <b>แชร์ (Share)</b> แล้วเลือก <b>"เพิ่มไปยังหน้าจอโฮม"</b> จากนั้นเปิดแอปจากหน้าจอโฮมเพื่อรับแจ้งเตือนแม้ล็อคหน้าจอ</p>
+          </div>
         </div>
 
-        <!-- Notification List -->
-        <div class="notif-list" id="notifListContainer">
-          <!-- Dynamically populated via js/app.js -->
+        <div class="notif-filters">
+          <button type="button" class="filter-pill active" id="btnFilterAll" onclick="filterNotifs('all')">ทั้งหมด</button>
+          <button type="button" class="filter-pill" id="btnFilterWarn" onclick="filterNotifs('warning')">เตือนไฟฟ้า</button>
+          <button type="button" class="filter-pill" id="btnFilterSys" onclick="filterNotifs('system')">ระบบ</button>
+          <button type="button" class="filter-pill" id="btnFilterMsg" onclick="filterNotifs('message')">ข้อความ</button>
         </div>
+
+        <div class="notif-list" id="notifListContainer"></div>
       </section>
 
-      <!-- ================= SCREEN 5: ตั้งค่า (4 SUB-SCREENS MATCHING IMAGE 1) ================= -->
+      <!-- ============ TAB 5: SETTINGS ============ -->
       <section class="tab-panel" id="tab-settings">
-
-        <!-- SUB-SCREEN 1: หน้าตั้งค่าหลัก -->
         <div class="sub-settings-view active" id="view-settings-main">
-          <div class="tab-header">
-            <h1 class="greeting-title">ตั้งค่า</h1>
-          </div>
+          <header class="page-header">
+            <h1 class="page-title">ตั้งค่าระบบไฟฟ้า</h1>
+          </header>
 
-          <!-- Group 1: กำหนดค่ามาตรฐานสภาพแวดล้อม (Thresholds) -->
-          <div class="settings-group">
-            <div class="settings-nav-item" onclick="promptEditThreshold('temp', 'ตั้งค่าช่วงอุณหภูมิ', '24 - 28 °C')">
-              <div class="settings-nav-left">
-                <div class="settings-nav-icon-wrap gear">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <path
-                      d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
-                    </path>
-                  </svg>
+          <h2 class="section-title">เกณฑ์ความปลอดภัยไฟฟ้า (Safety Thresholds)</h2>
+          <div class="settings-card">
+            <div class="settings-row" onclick="promptEditThreshold('voltage', 'แรงดันไฟฟ้า (V)', '200 - 245 V')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box" style="color: var(--volt-color);">⚡</div>
+                <div>
+                  <div class="settings-title">ช่วงแรงดันไฟฟ้า</div>
+                  <div class="settings-sub" id="labelThreshVoltage">200 - 245 V</div>
                 </div>
-                <span class="settings-nav-title">ตั้งค่าช่วงอุณหภูมิ</span>
               </div>
-              <div class="settings-nav-right">
-                <span id="labelThreshTemp">24 - 28 °C</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </div>
+              <span class="settings-arrow">&gt;</span>
             </div>
 
-            <div class="settings-nav-item" onclick="promptEditThreshold('humid', 'ตั้งค่าช่วงความชื้น', '80 - 90 %')">
-              <div class="settings-nav-left">
-                <div class="settings-nav-icon-wrap water">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
-                  </svg>
+            <div class="settings-row" onclick="promptEditThreshold('current', 'กระแสสูงสุด (A)', '10.0 A')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box" style="color: var(--curr-color);">🔌</div>
+                <div>
+                  <div class="settings-title">กระแสไฟฟ้าสูงสุด</div>
+                  <div class="settings-sub" id="labelThreshCurrent">10.0 A</div>
                 </div>
-                <span class="settings-nav-title">ตั้งค่าช่วงความชื้น</span>
               </div>
-              <div class="settings-nav-right">
-                <span id="labelThreshHumid">80 - 90 %</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </div>
+              <span class="settings-arrow">&gt;</span>
             </div>
 
-            <div class="settings-nav-item" onclick="promptEditThreshold('lux', 'ตั้งค่าแสงสว่าง', '200 - 1,000 lux')">
-              <div class="settings-nav-left">
-                <div class="settings-nav-icon-wrap sun">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <circle cx="12" cy="12" r="5"></circle>
-                    <line x1="12" y1="1" x2="12" y2="3"></line>
-                    <line x1="12" y1="21" x2="12" y2="23"></line>
-                    <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                    <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                    <line x1="1" y1="12" x2="3" y2="12"></line>
-                    <line x1="21" y1="12" x2="23" y2="12"></line>
-                    <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                    <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-                  </svg>
+            <div class="settings-row" onclick="promptEditThreshold('power', 'กำลังไฟสูงสุด (W)', '2200 W')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box" style="color: var(--power-color);">🚨</div>
+                <div>
+                  <div class="settings-title">กำลังไฟฟ้า Overload</div>
+                  <div class="settings-sub" id="labelThreshPower">2200 W</div>
                 </div>
-                <span class="settings-nav-title">ตั้งค่าแสงสว่าง</span>
               </div>
-              <div class="settings-nav-right">
-                <span id="labelThreshLux">200 - 1,000 lux</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </div>
+              <span class="settings-arrow">&gt;</span>
             </div>
 
-            <div class="settings-nav-item" onclick="promptEditThreshold('co2', 'ตั้งค่าระดับ CO₂', '< 1,000 ppm')">
-              <div class="settings-nav-left">
-                <div class="settings-nav-icon-wrap co2">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
-                  </svg>
+            <div class="settings-row" onclick="promptEditThreshold('tariff', 'อัตราค่าไฟฟ้า (บาท/หน่วย)', '4.20')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box" style="color: var(--energy-color);">💰</div>
+                <div>
+                  <div class="settings-title">อัตราค่าไฟฟ้า</div>
+                  <div class="settings-sub" id="labelThreshTariff">4.20 บาท/หน่วย</div>
                 </div>
-                <span class="settings-nav-title">ตั้งค่าระดับ CO₂</span>
               </div>
-              <div class="settings-nav-right">
-                <span id="labelThreshCo2">&lt; 1,000 ppm</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </div>
+              <span class="settings-arrow">&gt;</span>
             </div>
           </div>
 
-          <!-- Group 2: Sub-views Links (From Image 1) -->
-          <div class="settings-group">
-            <div class="settings-nav-item" onclick="showSettingsView('schedule')">
-              <div class="settings-nav-left">
-                <div class="settings-nav-icon-wrap clock">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <polyline points="12 6 12 12 16 14"></polyline>
-                  </svg>
+          <h2 class="section-title">อุปกรณ์และระบบอัตโนมัติ</h2>
+          <div class="settings-card">
+            <div class="settings-row" onclick="showSettingsView('devices')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box" style="color: var(--primary);">📡</div>
+                <div>
+                  <div class="settings-title">สถานะบอร์ดและเซนเซอร์</div>
+                  <div class="settings-sub">ESP32 + PZEM-004T + S3 Server</div>
                 </div>
-                <span class="settings-nav-title">ตั้งเวลาอัตโนมัติ</span>
               </div>
-              <div class="settings-nav-right">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </div>
+              <span class="settings-arrow">&gt;</span>
             </div>
 
-            <div class="settings-nav-item" onclick="showSettingsView('devices')">
-              <div class="settings-nav-left">
-                <div class="settings-nav-icon-wrap wifi">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
-                    <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
-                    <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-                    <line x1="12" y1="20" x2="12.01" y2="20"></line>
-                  </svg>
+            <div class="settings-row" onclick="showSettingsView('schedule')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box" style="color: var(--freq-color);">⏱️</div>
+                <div>
+                  <div class="settings-title">ตารางเวลาอัตโนมัติ</div>
+                  <div class="settings-sub">ตั้งเวลาเปิด-ปิด Relay 1–4</div>
                 </div>
-                <span class="settings-nav-title">เชื่อมต่ออุปกรณ์ IoT</span>
               </div>
-              <div class="settings-nav-right">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </div>
+              <span class="settings-arrow">&gt;</span>
             </div>
 
-            <div class="settings-nav-item" onclick="showSettingsView('profile')">
-              <div class="settings-nav-left">
-                <div class="settings-nav-icon-wrap user">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                    <circle cx="9" cy="7" r="4"></circle>
-                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-                  </svg>
+            <div class="settings-row" onclick="showSettingsView('profile')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box" style="color: var(--pf-color);">👤</div>
+                <div>
+                  <div class="settings-title">โปรไฟล์และการเชื่อมต่อคลาวด์</div>
+                  <div class="settings-sub">GitHub Cloud, Render Hub, Admin</div>
                 </div>
-                <span class="settings-nav-title">จัดการผู้ใช้งาน</span>
               </div>
-              <div class="settings-nav-right">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </div>
+              <span class="settings-arrow">&gt;</span>
             </div>
           </div>
 
-          <!-- Group 3: System Theme & PWA -->
-          <div class="settings-section-title">เลือกธีมการแสดงผล (Theme)</div>
+          <h2 class="section-title">ธีมแอปพลิเคชัน</h2>
           <div class="theme-chooser-grid">
-            <div class="theme-card-option active" id="themeOptionLight" onclick="selectTheme('light')">
-              <div class="theme-card-preview light">☀️</div>
-              <div class="theme-card-title">ธีมสีขาว (คลีนตา)</div>
-            </div>
-            <div class="theme-card-option" id="themeOptionDark" onclick="selectTheme('dark')">
-              <div class="theme-card-preview dark">🌙</div>
-              <div class="theme-card-title">ธีมสีดำ (สบายตา)</div>
-            </div>
-          </div>
-
-          <!-- Admin Control Center Shortcut Card -->
-          <div class="admin-entry-card" onclick="window.location.href='./admin.html'" title="เข้าสู่ระบบจัดการหลังบ้าน">
-            <div class="admin-entry-left">
-              <div class="admin-entry-icon">🛠️</div>
-              <div>
-                <div class="admin-entry-title">ระบบจัดการหลังบ้าน (Admin Control Center)</div>
-                <div class="admin-entry-sub">ตั้งค่าฮาร์ดแวร์, คลาวด์, NotifyHub, จำลองเซนเซอร์ และส่งออก CSV</div>
-              </div>
-            </div>
-            <div class="admin-entry-arrow">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </div>
+            <button type="button" class="theme-option-card" id="themeOptionLight" onclick="selectTheme('light')">
+              <span style="font-size:1.3rem;">☀️</span>
+              <span>โหมดสว่าง</span>
+            </button>
+            <button type="button" class="theme-option-card active" id="themeOptionDark" onclick="selectTheme('dark')">
+              <span style="font-size:1.3rem;">🌙</span>
+              <span>โหมดมืด</span>
+            </button>
           </div>
         </div>
 
-        <!-- SUB-SCREEN 2: สถานะอุปกรณ์ (From Image 1 & 2) -->
+        <!-- Sub-view: Devices Status -->
         <div class="sub-settings-view" id="view-devices">
-          <div class="sub-header-bar">
-            <div class="sub-header-left">
-              <button class="sub-back-btn" type="button" onclick="showSettingsView('main')" title="ย้อนกลับ">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <polyline points="15 18 9 12 15 6"></polyline>
-                </svg>
-              </button>
-              <h2 class="sub-header-title">สถานะอุปกรณ์</h2>
-            </div>
-            <span class="sub-online-badge offline" id="devStatusHeaderBadge">
+          <div class="sub-view-header">
+            <button type="button" class="btn-back" onclick="showSettingsView('settings-main')">&lt; กลับ</button>
+            <h2 class="sub-view-title">สถานะฮาร์ดแวร์</h2>
+            <div class="sub-online-badge offline" id="devStatusHeaderBadge">
               <span class="sub-online-dot offline" id="devStatusHeaderDot"></span>
               <span id="devStatusHeaderText">ออฟไลน์</span>
-            </span>
+            </div>
+          </div>
+
+          <div class="esp32-bridge-card">
+            <div class="esp32-bridge-head">
+              <div class="esp32-bridge-status">
+                <span class="esp32-bridge-dot offline" id="bridgeStatusDot"></span>
+                <span id="bridgeStatusTitle">สถานะ ESP32: ออฟไลน์</span>
+              </div>
+              <span class="esp32-badge-tag offline" id="bridgeStatusBadge">รอเชื่อมต่อ</span>
+            </div>
+            <p class="esp32-bridge-desc" id="bridgeStatusDesc">กำลังตรวจสอบสัญญาณจากบอร์ด ESP32 + PZEM-004T...</p>
           </div>
 
           <div class="device-status-list">
-            <!-- Device 1: เซนเซอร์อุณหภูมิ/ความชื้น -->
             <div class="device-status-card">
-              <div class="device-card-left">
-                <div class="device-card-icon sensor">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"></path>
-                  </svg>
-                </div>
-                <div>
-                  <div class="device-card-name">เซนเซอร์อุณหภูมิ/ความชื้น</div>
-                  <div class="device-card-sub">โซน 1 (Smart Node)</div>
-                </div>
+              <div>
+                <div class="device-card-name">⚡ เซนเซอร์ PZEM-004T</div>
+                <div class="device-card-sub">วัดค่า V, A, W, kWh, Hz, PF (RX18 / TX19)</div>
               </div>
               <span class="device-card-badge offline" id="badgeDeviceSensor">ออฟไลน์</span>
             </div>
 
-            <!-- Device 2: หัวพ่นหมอก -->
             <div class="device-status-card">
-              <div class="device-card-left">
-                <div class="device-card-icon mist">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path
-                      d="M12 2v6m0 4v2m0 4v4M4.93 4.93l4.24 4.24m5.66 5.66l4.24 4.24M2 12h6m4 0h2m4 0h4M4.93 19.07l4.24-4.24m5.66-5.66l4.24-4.24">
-                    </path>
-                  </svg>
-                </div>
-                <div>
-                  <div class="device-card-name">หัวพ่นหมอก</div>
-                  <div class="device-card-sub">โซน 1 (Smart Node)</div>
-                </div>
+              <div>
+                <div class="device-card-name">🔌 รีเลย์ช่องที่ 1–2</div>
+                <div class="device-card-sub">ควบคุมโหลดไฟฟ้าหลัก</div>
               </div>
               <span class="device-card-badge offline" id="badgeDeviceMist">ออฟไลน์</span>
             </div>
 
-            <!-- Device 3: พัดลมระบายอากาศ -->
             <div class="device-status-card">
-              <div class="device-card-left">
-                <div class="device-card-icon fan">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M12 12c2.5-3 5-3 7-1s1 5-2 7-3 5-1 7-5 1-7-2-5-3-7-1-1-5 2-7 3-5 1-7 5-1 7 2z"></path>
-                  </svg>
-                </div>
-                <div>
-                  <div class="device-card-name">พัดลมระบายอากาศ</div>
-                  <div class="device-card-sub">โซน 1 (Smart Node)</div>
-                </div>
+              <div>
+                <div class="device-card-name">💡 รีเลย์ช่องที่ 3–4</div>
+                <div class="device-card-sub">ควบคุมโหลดเสริม</div>
               </div>
               <span class="device-card-badge offline" id="badgeDeviceFan">ออฟไลน์</span>
             </div>
 
-            <!-- Device 4: ไฟ LED -->
             <div class="device-status-card">
-              <div class="device-card-left">
-                <div class="device-card-icon light">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M9 18h6m-4 4h2M12 2a7 7 0 0 0-7 7c0 2.5 1.5 4.5 3 6h8c1.5-1.5 3-3.5 3-6a7 7 0 0 0-7-7z">
-                    </path>
-                  </svg>
-                </div>
-                <div>
-                  <div class="device-card-name">ไฟ LED</div>
-                  <div class="device-card-sub">โซน 1 (Smart Node)</div>
-                </div>
+              <div>
+                <div class="device-card-name">🖥️ จอสัมผัส ESP32 LVGL</div>
+                <div class="device-card-sub">หน้าจอแสดงผลและกดควบคุมหน้างาน</div>
               </div>
               <span class="device-card-badge offline" id="badgeDeviceLight">ออฟไลน์</span>
             </div>
 
-            <!-- Device 5: ตู้ควบคุม IoT -->
             <div class="device-status-card">
-              <div class="device-card-left">
-                <div class="device-card-icon box">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="4" y="4" width="16" height="16" rx="2"></rect>
-                    <rect x="9" y="9" width="6" height="6"></rect>
-                    <line x1="9" y1="1" x2="9" y2="4"></line>
-                    <line x1="15" y1="1" x2="15" y2="4"></line>
-                    <line x1="9" y1="20" x2="9" y2="23"></line>
-                    <line x1="15" y1="20" x2="15" y2="23"></line>
-                    <line x1="20" y1="9" x2="23" y2="9"></line>
-                    <line x1="20" y1="14" x2="23" y2="14"></line>
-                    <line x1="1" y1="9" x2="4" y2="9"></line>
-                    <line x1="1" y1="14" x2="4" y2="14"></line>
-                  </svg>
-                </div>
-                <div>
-                  <div class="device-card-name">ตู้ควบคุม IoT</div>
-                  <div class="device-card-sub">โซน 1 (Smart Node)</div>
-                </div>
+              <div>
+                <div class="device-card-name">💾 เซิร์ฟเวอร์ ESP32-S3 (LAN)</div>
+                <div class="device-card-sub">บันทึกประวัติลง LittleFS (192.168.1.200)</div>
               </div>
               <span class="device-card-badge offline" id="badgeDeviceBox">ออฟไลน์</span>
             </div>
           </div>
         </div>
 
-        <!-- SUB-SCREEN 3: ตั้งเวลาอัตโนมัติ (From Image 1) -->
+        <!-- Sub-view: Schedule -->
         <div class="sub-settings-view" id="view-schedule">
-          <div class="sub-header-bar">
-            <div class="sub-header-left">
-              <button class="sub-back-btn" type="button" onclick="showSettingsView('main')" title="ย้อนกลับ">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <polyline points="15 18 9 12 15 6"></polyline>
-                </svg>
-              </button>
-              <h2 class="sub-header-title">ตั้งเวลา</h2>
-            </div>
+          <div class="sub-view-header">
+            <button type="button" class="btn-back" onclick="showSettingsView('settings-main')">&lt; กลับ</button>
+            <h2 class="sub-view-title">ตั้งเวลาอัตโนมัติ</h2>
+            <button type="button" class="btn-add-small" onclick="openAddScheduleModal()">+ เพิ่ม</button>
           </div>
 
-          <!-- Filter Tabs -->
-          <div class="schedule-filter-pills">
-            <button class="schedule-pill-btn active" id="pillMist" type="button"
-              onclick="selectScheduleCategory('mist')">พ่นหมอก</button>
-            <button class="schedule-pill-btn" id="pillFan" type="button"
-              onclick="selectScheduleCategory('fan')">พัดลม</button>
-            <button class="schedule-pill-btn" id="pillLight" type="button"
-              onclick="selectScheduleCategory('light')">ไฟส่องสว่าง</button>
+          <div class="schedule-pills">
+            <button type="button" class="schedule-pill-btn active" id="pillRelay1" onclick="selectScheduleCategory('relay1')">Relay 1</button>
+            <button type="button" class="schedule-pill-btn" id="pillRelay2" onclick="selectScheduleCategory('relay2')">Relay 2</button>
+            <button type="button" class="schedule-pill-btn" id="pillRelay3" onclick="selectScheduleCategory('relay3')">Relay 3</button>
+            <button type="button" class="schedule-pill-btn" id="pillRelay4" onclick="selectScheduleCategory('relay4')">Relay 4</button>
           </div>
 
-          <!-- Add Schedule Button -->
-          <button class="btn-add-schedule-dashed" type="button" onclick="openAddScheduleModal()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-            <span>เพิ่มตารางเวลา</span>
-          </button>
-
-          <!-- Schedule List -->
-          <div class="schedule-cards-list" id="scheduleListContainer">
-            <!-- Schedule 1 -->
-            <div class="schedule-item-card">
-              <div class="schedule-item-left">
-                <svg class="schedule-clock-icon" width="22" height="22" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <polyline points="12 6 12 12 16 14"></polyline>
-                </svg>
-                <div>
-                  <div class="schedule-time-range">06:00 - 06:30</div>
-                  <div class="schedule-days-text">จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์</div>
-                </div>
-              </div>
-              <div class="schedule-item-right">
-                <label class="switch">
-                  <input type="checkbox" checked onchange="toggleScheduleActive(1, this.checked)">
-                  <span class="slider"></span>
-                </label>
-                <button class="schedule-more-btn" type="button"
-                  onclick="alert('ตัวเลือกตารางเวลา 06:00 - 06:30')">⋮</button>
-              </div>
-            </div>
-
-            <!-- Schedule 2 -->
-            <div class="schedule-item-card">
-              <div class="schedule-item-left">
-                <svg class="schedule-clock-icon" width="22" height="22" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <polyline points="12 6 12 12 16 14"></polyline>
-                </svg>
-                <div>
-                  <div class="schedule-time-range">10:00 - 10:30</div>
-                  <div class="schedule-days-text">จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์</div>
-                </div>
-              </div>
-              <div class="schedule-item-right">
-                <label class="switch">
-                  <input type="checkbox" checked onchange="toggleScheduleActive(2, this.checked)">
-                  <span class="slider"></span>
-                </label>
-                <button class="schedule-more-btn" type="button"
-                  onclick="alert('ตัวเลือกตารางเวลา 10:00 - 10:30')">⋮</button>
-              </div>
-            </div>
-
-            <!-- Schedule 3 -->
-            <div class="schedule-item-card">
-              <div class="schedule-item-left">
-                <svg class="schedule-clock-icon" width="22" height="22" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <polyline points="12 6 12 12 16 14"></polyline>
-                </svg>
-                <div>
-                  <div class="schedule-time-range">14:00 - 14:30</div>
-                  <div class="schedule-days-text">จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์</div>
-                </div>
-              </div>
-              <div class="schedule-item-right">
-                <label class="switch">
-                  <input type="checkbox" checked onchange="toggleScheduleActive(3, this.checked)">
-                  <span class="slider"></span>
-                </label>
-                <button class="schedule-more-btn" type="button"
-                  onclick="alert('ตัวเลือกตารางเวลา 14:00 - 14:30')">⋮</button>
-              </div>
-            </div>
-
-            <!-- Schedule 4 -->
-            <div class="schedule-item-card">
-              <div class="schedule-item-left">
-                <svg class="schedule-clock-icon" width="22" height="22" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <polyline points="12 6 12 12 16 14"></polyline>
-                </svg>
-                <div>
-                  <div class="schedule-time-range">18:00 - 18:30</div>
-                  <div class="schedule-days-text">จันทร์ อังคาร พุธ พฤหัส ศุกร์ เสาร์ อาทิตย์</div>
-                </div>
-              </div>
-              <div class="schedule-item-right">
-                <label class="switch">
-                  <input type="checkbox" checked onchange="toggleScheduleActive(4, this.checked)">
-                  <span class="slider"></span>
-                </label>
-                <button class="schedule-more-btn" type="button"
-                  onclick="alert('ตัวเลือกตารางเวลา 18:00 - 18:30')">⋮</button>
-              </div>
-            </div>
-          </div>
+          <div id="scheduleListContainer"></div>
         </div>
 
-        <!-- SUB-SCREEN 4: ข้อมูลผู้ใช้งาน (From Image 1) -->
+        <!-- Sub-view: Profile & Cloud -->
         <div class="sub-settings-view" id="view-profile">
-          <div class="sub-header-bar">
-            <div class="sub-header-left">
-              <button class="sub-back-btn" type="button" onclick="showSettingsView('main')" title="ย้อนกลับ">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <polyline points="15 18 9 12 15 6"></polyline>
-                </svg>
-              </button>
-              <h2 class="sub-header-title">ข้อมูลผู้ใช้งาน</h2>
+          <div class="sub-view-header">
+            <button type="button" class="btn-back" onclick="showSettingsView('settings-main')">&lt; กลับ</button>
+            <h2 class="sub-view-title">โปรไฟล์ &amp; คลาวด์</h2>
+          </div>
+
+          <div class="profile-card">
+            <img src="assets/avatar.png" alt="Avatar" class="profile-avatar">
+            <div>
+              <h3 class="profile-name">Smart Power Admin</h3>
+              <p class="profile-email">admin@smartpower.iot</p>
             </div>
           </div>
 
-          <!-- Profile Card Header -->
-          <div class="profile-card-header">
-            <div class="profile-avatar-wrapper">
-              <img src="assets/avatar.png" alt="สมหญิง ใจดี" class="profile-avatar-img">
+          <div class="settings-card" style="margin-top: 14px;">
+            <div class="settings-row" onclick="window.open('admin.html', '_blank')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box">🛠️</div>
+                <div>
+                  <div class="settings-title">ศูนย์จัดการหลังบ้าน (Admin)</div>
+                  <div class="settings-sub">ส่งแจ้งเตือน, ทดสอบ Simulator, ดูกราฟ</div>
+                </div>
+              </div>
+              <span class="settings-arrow">&gt;</span>
             </div>
-            <div class="profile-user-name">สมหญิง ใจดี</div>
-            <div class="profile-user-role">ผู้ดูแลระบบ IoT</div>
+
+            <div class="settings-row" onclick="window.open('https://smart-iot-th.github.io/Server-ESP32/', '_blank')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box">🌐</div>
+                <div>
+                  <div class="settings-title">ESP32 GitHub Cloud Hub</div>
+                  <div class="settings-sub">smart-iot-th.github.io/Server-ESP32</div>
+                </div>
+              </div>
+              <span class="settings-arrow">&gt;</span>
+            </div>
+
+            <div class="settings-row" onclick="window.open('http://192.168.1.200/', '_blank')">
+              <div class="settings-row-left">
+                <div class="settings-icon-box">💾</div>
+                <div>
+                  <div class="settings-title">ESP32-S3 IoT Data Server (LAN)</div>
+                  <div class="settings-sub">http://192.168.1.200/ (LittleFS History)</div>
+                </div>
+              </div>
+              <span class="settings-arrow">&gt;</span>
+            </div>
+
+            <div class="settings-row" onclick="openGithubTokenModal()">
+              <div class="settings-row-left">
+                <div class="settings-icon-box">🔑</div>
+                <div>
+                  <div class="settings-title">GitHub Token (สั่งรีเลย์ 24 ชม.)</div>
+                  <div class="settings-sub" id="githubTokenStatus">แตะเพื่อตั้งค่า Token สำหรับสั่งงานตรงจากมือถือ</div>
+                </div>
+              </div>
+              <span class="settings-arrow">&gt;</span>
+            </div>
+
+            <div class="settings-row" onclick="document.getElementById('firebaseGuideModal').style.display='flex'">
+              <div class="settings-row-left">
+                <div class="settings-icon-box">☁️</div>
+                <div>
+                  <div class="settings-title">เชื่อมต่อ Firebase Cloud (เสริม)</div>
+                  <div class="settings-sub" id="firebaseConnStatus">⚪ ยังไม่ได้เชื่อมต่อ Firebase</div>
+                </div>
+              </div>
+              <span class="settings-arrow">&gt;</span>
+            </div>
           </div>
 
-          <!-- Profile Menu Options -->
-          <div class="profile-menu-group">
-            <div class="profile-menu-item" onclick="alert('ข้อมูลผู้ใช้งาน: สมหญิง ใจดี (อีเมล admin@iotwebapp.com)')">
-              <div class="profile-menu-left">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                  <circle cx="12" cy="7" r="4"></circle>
-                </svg>
-                <span>แก้ไขข้อมูลส่วนตัว</span>
-              </div>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </div>
-
-            <div class="profile-menu-item" onclick="alert('ระบบจำลอง: เปลี่ยนรหัสผ่าน')">
-              <div class="profile-menu-left">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                </svg>
-                <span>เปลี่ยนรหัสผ่าน</span>
-              </div>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </div>
-
-            <div class="profile-menu-item" onclick="switchTab('notif')">
-              <div class="profile-menu-left">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-                </svg>
-                <span>การแจ้งเตือน</span>
-              </div>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </div>
-
-            <div class="profile-menu-item" onclick="alert('ระบบจำลอง: ภาษาปัจจุบันคือ ไทย')">
-              <div class="profile-menu-left">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="2" y1="12" x2="22" y2="12"></line>
-                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z">
-                  </path>
-                </svg>
-                <span>เลือกภาษา</span>
-              </div>
-              <div style="display:flex; align-items:center; gap:6px; color:var(--text-muted); font-size:0.88rem;">
-                <span>ไทย</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </div>
-            </div>
-
-            <div class="profile-menu-item profile-logout-btn" onclick="handleLogout()">
-              <div class="profile-menu-left">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                  <polyline points="16 17 21 12 16 7"></polyline>
-                  <line x1="21" y1="12" x2="9" y2="12"></line>
-                </svg>
-                <span>ออกจากระบบ</span>
-              </div>
-            </div>
-          </div>
+          <button type="button" class="btn-logout" onclick="handleLogout()">ออกจากระบบ</button>
         </div>
-
       </section>
-
     </main>
 
-    <!-- Floating Clean Bottom Navigation Bar (5 Items) -->
-    <div class="bottom-nav-wrap">
-      <nav class="bottom-nav">
-        <!-- Tab 1: หน้าแรก -->
-        <button class="nav-item active" data-tab="home" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-            <polyline points="9 22 9 12 15 12 15 22"></polyline>
-          </svg>
-          <span>หน้าแรก</span>
-        </button>
+    <!-- ================= BOTTOM NAVIGATION BAR (5 TABS) ================= -->
+    <nav class="bottom-nav" aria-label="เมนูหลัก">
+      <button type="button" class="nav-item active" data-tab="home">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+        <span>หน้าแรก</span>
+      </button>
 
-        <!-- Tab 2: ควบคุม -->
-        <button class="nav-item" data-tab="control" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-            stroke-linejoin="round">
-            <line x1="4" y1="21" x2="4" y2="14"></line>
-            <line x1="4" y1="10" x2="4" y2="3"></line>
-            <line x1="12" y1="21" x2="12" y2="12"></line>
-            <line x1="12" y1="8" x2="12" y2="3"></line>
-            <line x1="20" y1="21" x2="20" y2="16"></line>
-            <line x1="20" y1="12" x2="20" y2="3"></line>
-            <line x1="1" y1="14" x2="7" y2="14"></line>
-            <line x1="9" y1="8" x2="15" y2="8"></line>
-            <line x1="17" y1="16" x2="23" y2="16"></line>
-          </svg>
-          <span>ควบคุม</span>
-        </button>
+      <button type="button" class="nav-item" data-tab="control">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="7" width="20" height="10" rx="5"></rect>
+          <circle cx="16" cy="12" r="3"></circle>
+        </svg>
+        <span>ควบคุม</span>
+      </button>
 
-        <!-- Tab 3: กราฟ -->
-        <button class="nav-item" data-tab="graph" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-          </svg>
-          <span>กราฟ</span>
-        </button>
+      <button type="button" class="nav-item" data-tab="graph">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 3v18h18"></path>
+          <path d="M7 14l4-4 4 3 5-6"></path>
+        </svg>
+        <span>กราฟ</span>
+      </button>
 
-        <!-- Tab 4: แจ้งเตือน -->
-        <button class="nav-item" data-tab="notif" type="button">
-          <div class="nav-icon-container">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-            </svg>
-            <span class="nav-badge" id="navNotifBadge" style="display:none;">0</span>
-          </div>
-          <span>แจ้งเตือน</span>
-        </button>
+      <button type="button" class="nav-item" data-tab="notif" style="position: relative;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+        </svg>
+        <span class="nav-badge" id="navNotifBadge" style="display: none;">0</span>
+        <span>แจ้งเตือน</span>
+      </button>
 
-        <!-- Tab 5: ตั้งค่า -->
-        <button class="nav-item" data-tab="settings" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path
-              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
-            </path>
-          </svg>
-          <span>ตั้งค่า</span>
-        </button>
-      </nav>
-    </div>
-
+      <button type="button" class="nav-item" data-tab="settings">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>ตั้งค่า</span>
+      </button>
+    </nav>
   </div>
 
   <!-- ================= MODALS ================= -->
-  <!-- Add Schedule Modal -->
-  <div id="scheduleModal" class="modal-backdrop" aria-hidden="true" style="display:none;">
+  <div id="thresholdModal" class="modal-backdrop" style="display: none;" aria-hidden="true">
     <div class="modal-sheet">
-      <div class="modal-sheet-header">
-        <h3 class="modal-title">เพิ่มตารางเวลาอัตโนมัติ</h3>
-        <button type="button" class="modal-close-btn" onclick="closeAddScheduleModal()">✕</button>
-      </div>
-      <form id="formAddSchedule" onsubmit="handleSaveSchedule(event)">
-        <div class="modal-input-group">
-          <label>ประเภทอุปกรณ์</label>
-          <select id="scheduleCategory" class="modal-select">
-            <option value="mist">หัวพ่นหมอก</option>
-            <option value="fan">พัดลมระบายอากาศ</option>
-            <option value="light">ไฟ LED ส่องสว่าง</option>
-          </select>
-        </div>
-        <div style="display: flex; gap: 12px; margin-bottom: 14px;">
-          <div class="modal-input-group" style="flex:1;">
-            <label>เวลาเริ่ม</label>
-            <input type="time" id="scheduleStartTime" value="08:00" class="modal-input" required>
-          </div>
-          <div class="modal-input-group" style="flex:1;">
-            <label>เวลาสิ้นสุด</label>
-            <input type="time" id="scheduleEndTime" value="08:30" class="modal-input" required>
-          </div>
-        </div>
-        <div class="modal-input-group">
-          <label>ทำซ้ำ</label>
-          <div style="font-size:0.85rem; color:var(--text-muted); padding:4px 0 10px 0;">ทุกวัน (จันทร์ - อาทิตย์)</div>
-        </div>
-        <button type="submit" class="btn-primary" style="width: 100%;">บันทึกตารางเวลา</button>
-      </form>
-    </div>
-  </div>
-
-  <!-- Edit Threshold Modal -->
-  <div id="thresholdModal" class="modal-backdrop" aria-hidden="true" style="display:none;">
-    <div class="modal-sheet">
-      <div class="modal-sheet-header">
-        <h3 class="modal-title" id="thresholdModalTitle">ตั้งค่าช่วงมาตรฐาน</h3>
-        <button type="button" class="modal-close-btn" onclick="closeThresholdModal()">✕</button>
+      <div class="modal-header">
+        <h3 id="thresholdModalTitle">แก้ไขเกณฑ์ความปลอดภัย</h3>
+        <button type="button" class="modal-close" onclick="closeThresholdModal()">✕</button>
       </div>
       <form id="formThreshold" onsubmit="handleSaveThreshold(event)">
         <input type="hidden" id="thresholdKey">
-        <div class="modal-input-group">
-          <label id="thresholdLabelDesc">กำหนดช่วงค่าที่ต้องการ</label>
-          <input type="text" id="thresholdInputValue" class="modal-input" required>
-        </div>
-        <button type="submit" class="btn-primary" style="width: 100%; margin-top: 10px;">บันทึกการตั้งค่า</button>
+        <label id="thresholdLabelDesc" style="display:block; margin-bottom:8px; font-size:0.88rem; color:var(--text-muted);"></label>
+        <input type="text" id="thresholdInputValue" class="modal-input" required>
+        <button type="submit" class="btn-save-primary" style="margin-top: 14px;">บันทึกเกณฑ์ใหม่</button>
       </form>
     </div>
   </div>
 
-  <!-- iOS Notification Guide Modal -->
-  <div id="iosNotifModal" class="modal-backdrop" aria-hidden="true" style="display:none;">
+  <div id="scheduleModal" class="modal-backdrop" style="display: none;" aria-hidden="true">
     <div class="modal-sheet">
-      <div class="modal-sheet-header">
-        <h3 class="modal-title">วิธีเปิดแจ้งเตือนบน iPhone (iOS)</h3>
-        <button type="button" class="modal-close-btn" onclick="closeIOSNotifModal()">✕</button>
-      </div>
-      <div style="padding: 4px 0 16px 0; font-size: 0.9rem; color: var(--text-base); line-height: 1.55;">
-        <div
-          style="display: flex; align-items: center; gap: 10px; margin-bottom: 14px; background: rgba(37, 99, 235, 0.08); padding: 12px; border-radius: 12px;">
-          <span style="font-size: 1.6rem;">📱</span>
-          <div style="font-size: 0.85rem; color: var(--text-title);">
-            ตามระบบความปลอดภัยของ Apple (iOS 16.4+) จำเป็นต้อง <b>"เพิ่มไปยังหน้าจอโฮม"</b> ก่อน
-            จึงจะเปิดรับการแจ้งเตือนได้ครับ
-          </div>
-        </div>
-
-        <div style="margin-bottom: 12px; display: flex; gap: 10px; align-items: flex-start;">
-          <span
-            style="background: var(--primary); color: #fff; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700; flex-shrink: 0;">1</span>
-          <div>กดปุ่ม <b>แชร์ (Share)</b> <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="2" style="vertical-align: middle;">
-              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
-              <polyline points="16 6 12 2 8 6"></polyline>
-              <line x1="12" y1="2" x2="12" y2="15"></line>
-            </svg> ที่แถบด้านล่างของ Safari</div>
-        </div>
-
-        <div style="margin-bottom: 12px; display: flex; gap: 10px; align-items: flex-start;">
-          <span
-            style="background: var(--primary); color: #fff; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700; flex-shrink: 0;">2</span>
-          <div>เลื่อนลงแล้วเลือก <b>"เพิ่มไปยังหน้าจอโฮม" (Add to Home Screen)</b> แล้วกด "เพิ่ม"</div>
-        </div>
-
-        <div style="margin-bottom: 16px; display: flex; gap: 10px; align-items: flex-start;">
-          <span
-            style="background: var(--primary); color: #fff; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700; flex-shrink: 0;">3</span>
-          <div>เปิด <b>IoT WebApp</b> จากไอคอนบนหน้าจอโฮม แล้วกด <b>"เปิดแจ้งเตือน"</b> ได้ทันที!</div>
-        </div>
-
-        <button type="button" class="btn-primary" style="width: 100%;"
-          onclick="closeIOSNotifModal()">เข้าใจแล้ว</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ESP32 Connection Guide Modal -->
-  <div id="esp32GuideModal" class="modal-backdrop" aria-hidden="true" style="display:none;">
-    <div class="modal-sheet" style="max-height: 85vh; overflow-y: auto;">
-      <div class="modal-sheet-header">
-        <h3 class="modal-title">คู่มือเชื่อมต่อบอร์ด ESP32 จริง</h3>
-        <button type="button" class="modal-close-btn" onclick="closeEsp32Modal()">✕</button>
-      </div>
-      <div style="font-size: 0.88rem; color: var(--text-base); line-height: 1.55;">
-        <p style="margin-bottom: 12px; color: var(--text-muted);">
-          ระบบเตรียม REST API และฐานข้อมูลไว้พร้อมรับข้อมูลจากบอร์ด ESP32 โดยตรง ไม่ใช้ค่าจำลอง
-          (ถ้ายังไม่มีบอร์ดส่งข้อมูล ระบบจะขึ้นสถานะ <b>ออฟไลน์</b>)
-        </p>
-
-        <div
-          style="background: var(--bg-input); padding: 12px; border-radius: 12px; margin-bottom: 14px; border: 1px solid var(--border-card);">
-          <div style="font-weight: 700; color: var(--text-title); margin-bottom: 4px;">📡 HTTP POST Endpoint:</div>
-          <code
-            style="display: block; background: #0f172a; color: #38bdf8; padding: 8px 10px; border-radius: 8px; font-size: 0.8rem; word-break: break-all;">
-            POST /api/esp32/telemetry
-          </code>
-        </div>
-
-        <div style="margin-bottom: 14px;">
-          <div style="font-weight: 700; color: var(--text-title); margin-bottom: 4px;">📦 โครงสร้าง JSON ที่ ESP32
-            ส่งเข้ามา:</div>
-          <pre
-            style="background: #0f172a; color: #a5f3fc; padding: 10px; border-radius: 8px; font-size: 0.78rem; overflow-x: auto; margin: 0;">{
-  "deviceId": "esp32-zone1",
-  "temp": 26.5,
-  "humid": 84.0,
-  "lux": 450,
-  "co2": 620
-}</pre>
-        </div>
-
-        <div style="margin-bottom: 16px;">
-          <div style="font-weight: 700; color: var(--text-title); margin-bottom: 4px;">📥 สิ่งที่ ESP32 จะได้รับตอบกลับ
-            (คำสั่ง Relay):</div>
-          <pre
-            style="background: #0f172a; color: #86efac; padding: 10px; border-radius: 8px; font-size: 0.78rem; overflow-x: auto; margin: 0;">{
-  "success": true,
-  "connected": true,
-  "relays": {
-    "fogger": true,
-    "fan": false,
-    "light": false,
-    "curtain": false
-  }
-}</pre>
-        </div>
-
-        <div
-          style="background: rgba(37, 99, 235, 0.08); padding: 12px; border-radius: 12px; margin-bottom: 16px; border: 1px solid rgba(37, 99, 235, 0.2);">
-          <div style="font-weight: 700; color: #2563eb; margin-bottom: 4px;">📁 ไฟล์โค้ด Arduino สมบูรณ์:</div>
-          <div style="font-size: 0.82rem; color: var(--text-body);">
-            เปิดดูหรือคัดลอกโค้ดไปแฟลชลง ESP32 ได้ที่ไฟล์:<br>
-            <code style="color: #2563eb; font-weight: 600;">esp32/esp32_iot_webapp.ino</code>
-          </div>
-        </div>
-
-        <button type="button" class="btn-primary" style="width: 100%;" onclick="closeEsp32Modal()">ปิดหน้าต่าง</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: Firebase Guide & Instructions -->
-  <div class="modal-backdrop" id="firebaseGuideModal" style="display: none;">
-    <div class="modal-card" style="max-width: 500px; max-height: 88vh; overflow-y: auto;">
       <div class="modal-header">
-        <h3 class="modal-title" style="display: flex; align-items: center; gap: 8px;">
-          <span>☁️</span>
-          <span>วิธีเปิดใช้งานออนไลน์ 24 ชม. ผ่าน Firebase</span>
-        </h3>
-        <button class="modal-close-btn" type="button" onclick="closeFirebaseGuideModal()">&times;</button>
+        <h3>เพิ่มตารางเวลาอัตโนมัติ</h3>
+        <button type="button" class="modal-close" onclick="closeAddScheduleModal()">✕</button>
       </div>
-      <div class="modal-body" style="font-size: 0.88rem; line-height: 1.6; color: var(--text-body);">
-        <p style="margin-bottom: 12px;">
-          ทำตามขั้นตอนง่าย ๆ เพื่อให้ ESP32 และเว็บแอปบน <strong>GitHub Pages</strong>
-          สามารถเชื่อมต่อกันได้จากทุกที่ทั่วโลก ฟรีตลอดชีพ โดยไม่ต้องเปิดคอมพิวเตอร์:
-        </p>
-
-        <div
-          style="background: rgba(245, 158, 11, 0.08); border-left: 4px solid #f59e0b; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px;">
-          <div style="font-weight: 700; color: #d97706; margin-bottom: 2px;">ขั้นตอนที่ 1: สร้าง Firebase Project ฟรี
-          </div>
-          <div>1. ไปที่เว็บไซต์ <a href="https://console.firebase.google.com" target="_blank"
-              style="color: #2563eb; text-decoration: underline; font-weight: 600;">console.firebase.google.com</a>
-            แล้วล็อกอินด้วย Gmail</div>
-          <div>2. กดปุ่ม <strong>"เพิ่มโปรเจกต์" (Add project)</strong> ตั้งชื่อ เช่น <code>iot-webapp</code>
-            แล้วกดสร้างเสร็จสิ้น</div>
-        </div>
-
-        <div
-          style="background: rgba(37, 99, 235, 0.08); border-left: 4px solid #2563eb; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px;">
-          <div style="font-weight: 700; color: #2563eb; margin-bottom: 2px;">ขั้นตอนที่ 2: สร้าง Realtime Database</div>
-          <div>1. ในเมนูด้านซ้าย เลือก <strong>Build &gt; Realtime Database</strong></div>
-          <div>2. กด <strong>"สร้างฐานข้อมูล" (Create Database)</strong></div>
-          <div>3. เลือกตำแหน่งเซิร์ฟเวอร์ เช่น <code>Singapore</code> แล้วกดถัดไป</div>
-          <div>4. เลือกความปลอดภัยเป็น <strong>"เริ่มต้นในโหมดทดสอบ" (Start in test mode)</strong> แล้วกดเปิดใช้งาน
-          </div>
-        </div>
-
-        <div
-          style="background: rgba(16, 185, 129, 0.08); border-left: 4px solid #10b981; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px;">
-          <div style="font-weight: 700; color: #059669; margin-bottom: 2px;">ขั้นตอนที่ 3: คัดลอก Database URL
-            มาใส่ในแอปนี้</div>
-          <div>คัดลอก URL ที่ปรากฏด้านบน (เช่น
-            <code>https://your-app-default-rtdb.asia-southeast1.firebasedatabase.app</code>) แล้วนำมาวางในช่อง
-            <strong>Firebase Realtime Database URL</strong> ในหน้านี้แล้วกดบันทึก</div>
-        </div>
-
-        <div
-          style="background: rgba(99, 102, 241, 0.08); border-left: 4px solid #6366f1; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px;">
-          <div style="font-weight: 700; color: #4f46e5; margin-bottom: 2px;">ขั้นตอนที่ 4: ใส่ URL ลงในโค้ด Arduino
-            ESP32</div>
-          <div>เปิดไฟล์ <code>esp32/esp32_iot_webapp/esp32_iot_webapp.ino</code><br>
-            ตั้งค่า <code>#define USE_FIREBASE_CLOUD 1</code> และวาง URL เดียวกันนี้ลงในตัวแปร
-            <code>FIREBASE_HOST</code> แล้วกด Upload ลงบอร์ด ESP32!</div>
-        </div>
-
-        <button type="button" class="btn-primary" style="width: 100%;" onclick="closeFirebaseGuideModal()">เข้าใจแล้ว
-          เริ่มตั้งค่าเลย</button>
-      </div>
+      <form id="formAddSchedule" onsubmit="handleSaveSchedule(event)">
+        <label style="display:block; margin-bottom:6px; font-size:0.85rem;">เลือกช่องรีเลย์</label>
+        <select id="scheduleCategory" class="modal-input">
+          <option value="relay1">Relay 1 (อุปกรณ์ช่องที่ 1)</option>
+          <option value="relay2">Relay 2 (อุปกรณ์ช่องที่ 2)</option>
+          <option value="relay3">Relay 3 (อุปกรณ์ช่องที่ 3)</option>
+          <option value="relay4">Relay 4 (อุปกรณ์ช่องที่ 4)</option>
+        </select>
+        <label style="display:block; margin:10px 0 6px; font-size:0.85rem;">เวลาเริ่มต้น</label>
+        <input type="time" id="scheduleStartTime" class="modal-input" value="08:00" required>
+        <label style="display:block; margin:10px 0 6px; font-size:0.85rem;">เวลาสิ้นสุด</label>
+        <input type="time" id="scheduleEndTime" class="modal-input" value="17:00" required>
+        <button type="submit" class="btn-save-primary" style="margin-top: 14px;">เพิ่มตารางเวลา</button>
+      </form>
     </div>
   </div>
 
-  <!-- Firebase Compat SDK (Realtime Push) -->
-  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
-  <!-- NotifyHub Reusable Notification SDK (Bundled locally for 100% uptime) -->
-  <script src="sdk/notify-model.js?v=4.3"></script>
-  <!-- Scripts -->
-  <script src="js/storage.js?v=4.3"></script>
-  <script src="js/notification.js?v=4.3"></script>
-  <script src="js/firebase-sync.js?v=4.3"></script>
-  <script src="js/pwa.js?v=4.3"></script>
-  <script src="js/app.js?v=4.3"></script>
+  <div id="githubTokenModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>🔑 ตั้งค่า GitHub Token (สั่งงาน 24 ชม.)</h3>
+        <button type="button" class="modal-close" onclick="document.getElementById('githubTokenModal').style.display='none'">✕</button>
+      </div>
+      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:10px;">
+        ใส่ GitHub Personal Access Token (เก็บไว้เฉพาะในเครื่องนี้) เพื่อให้กดเปิด-ปิด Relay 1–4 จากมือถือได้ตลอด 24 ชม. แม้ปิดคอมพิวเตอร์แล้ว
+      </p>
+      <input type="password" id="githubTokenInput" class="modal-input" placeholder="github_pat_...">
+      <button type="button" class="btn-save-primary" style="margin-top:12px;" onclick="handleSaveGithubToken()">บันทึก Token</button>
+    </div>
+  </div>
+
+  <div id="firebaseGuideModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>☁️ ตั้งค่า Firebase Realtime DB</h3>
+        <button type="button" class="modal-close" onclick="document.getElementById('firebaseGuideModal').style.display='none'">✕</button>
+      </div>
+      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:10px;">
+        ใส่ URL ของ Firebase Realtime Database (ถ้าใช้งานควบคู่กับ Render Cloud / GitHub Cloud)
+      </p>
+      <input type="url" id="firebaseDbUrlInput" class="modal-input" placeholder="https://your-project-default-rtdb.firebaseio.com">
+      <button type="button" class="btn-save-primary" style="margin-top:12px;" onclick="handleSaveFirebaseUrl()">บันทึกการเชื่อมต่อ</button>
+    </div>
+  </div>
+
+  <!-- Scripts (Preserving NotifyModel + Push + Storage + Firebase + App) -->
+  <script src="sdk/notify-model.js?v=5.3"></script>
+  <script src="js/storage.js?v=5.3"></script>
+  <script src="js/pwa.js?v=5.3"></script>
+  <script src="js/firebase-sync.js?v=5.3"></script>
+  <script src="js/notification.js?v=5.3"></script>
+  <script src="js/app.js?v=5.3"></script>
 </body>
 
 </html>

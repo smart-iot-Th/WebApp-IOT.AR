@@ -146,37 +146,53 @@
           </div>
         </div>
 
-        <!-- Live Sensor Telemetry Cards -->
-        <div class="admin-grid-4">
+        <!-- Live PZEM-004T Telemetry Cards -->
+        <div class="admin-grid-3">
           <div class="admin-metric-card">
-            <div class="admin-metric-icon-wrap temp">🌡️</div>
+            <div class="admin-metric-icon-wrap lux">⚡</div>
             <div>
-              <div class="admin-metric-val" id="metricTemp">-- °C</div>
-              <div class="admin-metric-label">อุณหภูมิอากาศ</div>
+              <div class="admin-metric-val" id="metricVoltage">-- V</div>
+              <div class="admin-metric-label">แรงดันไฟฟ้า (Voltage)</div>
             </div>
           </div>
 
           <div class="admin-metric-card">
-            <div class="admin-metric-icon-wrap humid">💧</div>
+            <div class="admin-metric-icon-wrap humid">🔌</div>
             <div>
-              <div class="admin-metric-val" id="metricHumid">-- %</div>
-              <div class="admin-metric-label">ความชื้นสัมพัทธ์</div>
+              <div class="admin-metric-val" id="metricCurrent">-- A</div>
+              <div class="admin-metric-label">กระแสไฟฟ้า (Current)</div>
             </div>
           </div>
 
           <div class="admin-metric-card">
-            <div class="admin-metric-icon-wrap lux">☀️</div>
+            <div class="admin-metric-icon-wrap temp">💡</div>
             <div>
-              <div class="admin-metric-val" id="metricLux">-- lux</div>
-              <div class="admin-metric-label">ความเข้มแสง</div>
+              <div class="admin-metric-val" id="metricPower">-- W</div>
+              <div class="admin-metric-label">กำลังไฟฟ้า (Power)</div>
             </div>
           </div>
 
           <div class="admin-metric-card">
-            <div class="admin-metric-icon-wrap co2">☁️</div>
+            <div class="admin-metric-icon-wrap co2">🔋</div>
             <div>
-              <div class="admin-metric-val" id="metricCo2">-- ppm</div>
-              <div class="admin-metric-label">ก๊าซ CO₂</div>
+              <div class="admin-metric-val" id="metricEnergy">-- kWh</div>
+              <div class="admin-metric-label">พลังงานสะสม (Energy)</div>
+            </div>
+          </div>
+
+          <div class="admin-metric-card">
+            <div class="admin-metric-icon-wrap humid">〰️</div>
+            <div>
+              <div class="admin-metric-val" id="metricFrequency">-- Hz</div>
+              <div class="admin-metric-label">ความถี่ (Frequency)</div>
+            </div>
+          </div>
+
+          <div class="admin-metric-card">
+            <div class="admin-metric-icon-wrap co2">🎯</div>
+            <div>
+              <div class="admin-metric-val" id="metricPf">--</div>
+              <div class="admin-metric-label">Power Factor (PF)</div>
             </div>
           </div>
         </div>
@@ -401,28 +417,28 @@
             <div class="admin-relay-grid" style="grid-template-columns: 1fr;">
               <div class="admin-relay-item">
                 <div class="admin-relay-left">
-                  <span style="font-size: 1.4rem;">💧</span>
+                  <span style="font-size: 1.4rem;">⚡</span>
                   <div>
-                    <div class="admin-relay-name">ระบบพ่นหมอก (Fogger / Mist)</div>
-                    <div class="admin-relay-sub">Relay 1 • ปั๊มน้ำเพิ่มความชื้น</div>
+                    <div class="admin-relay-name">อุปกรณ์ช่องที่ 1 (Relay 1)</div>
+                    <div class="admin-relay-sub">Relay Channel 1 • สวิตช์โหลดหลัก</div>
                   </div>
                 </div>
                 <label class="admin-switch">
-                  <input type="checkbox" id="adminSwitchFogger" onchange="setAdminRelay('fogger', this.checked)">
+                  <input type="checkbox" id="adminSwitchRelay1" onchange="setAdminRelay('relay1', this.checked)">
                   <span class="admin-slider"></span>
                 </label>
               </div>
 
               <div class="admin-relay-item">
                 <div class="admin-relay-left">
-                  <span style="font-size: 1.4rem;">🌀</span>
+                  <span style="font-size: 1.4rem;">🔌</span>
                   <div>
-                    <div class="admin-relay-name">พัดลมระบายอากาศ (Ventilation Fan)</div>
-                    <div class="admin-relay-sub">Relay 2 • ลดอุณหภูมิและความชื้น</div>
+                    <div class="admin-relay-name">อุปกรณ์ช่องที่ 2 (Relay 2)</div>
+                    <div class="admin-relay-sub">Relay Channel 2 • สวิตช์โหลดรอง</div>
                   </div>
                 </div>
                 <label class="admin-switch">
-                  <input type="checkbox" id="adminSwitchFan" onchange="setAdminRelay('fan', this.checked)">
+                  <input type="checkbox" id="adminSwitchRelay2" onchange="setAdminRelay('relay2', this.checked)">
                   <span class="admin-slider"></span>
                 </label>
               </div>
@@ -431,99 +447,116 @@
                 <div class="admin-relay-left">
                   <span style="font-size: 1.4rem;">💡</span>
                   <div>
-                    <div class="admin-relay-name">ระบบไฟส่องสว่าง (LED Grow Light)</div>
-                    <div class="admin-relay-sub">Relay 3 • เพิ่มความเข้มแสง</div>
+                    <div class="admin-relay-name">อุปกรณ์ช่องที่ 3 (Relay 3)</div>
+                    <div class="admin-relay-sub">Relay Channel 3 • ระบบแสงสว่าง</div>
                   </div>
                 </div>
                 <label class="admin-switch">
-                  <input type="checkbox" id="adminSwitchLight" onchange="setAdminRelay('light', this.checked)">
+                  <input type="checkbox" id="adminSwitchRelay3" onchange="setAdminRelay('relay3', this.checked)">
                   <span class="admin-slider"></span>
                 </label>
               </div>
 
               <div class="admin-relay-item">
                 <div class="admin-relay-left">
-                  <span style="font-size: 1.4rem;">🛡️</span>
+                  <span style="font-size: 1.4rem;">🔋</span>
                   <div>
-                    <div class="admin-relay-name">ม่านพรางแสง (Shading Curtain)</div>
-                    <div class="admin-relay-sub">Relay 4 • มอเตอร์ดึงม่านบังแดด</div>
+                    <div class="admin-relay-name">อุปกรณ์ช่องที่ 4 (Relay 4)</div>
+                    <div class="admin-relay-sub">Relay Channel 4 • โหลดสำรอง</div>
                   </div>
                 </div>
                 <label class="admin-switch">
-                  <input type="checkbox" id="adminSwitchCurtain" onchange="setAdminRelay('curtain', this.checked)">
+                  <input type="checkbox" id="adminSwitchRelay4" onchange="setAdminRelay('relay4', this.checked)">
                   <span class="admin-slider"></span>
                 </label>
               </div>
             </div>
           </div>
 
-          <!-- Sensor Simulator -->
+          <!-- PZEM-004T Simulator -->
           <div class="admin-card">
             <div class="admin-card-header">
               <div class="admin-card-title">
-                <span>🧪 เครื่องมือจำลองค่าเซนเซอร์ (Sensor Simulator)</span>
+                <span>🧪 เครื่องมือจำลองค่า PZEM-004T (Power Simulator)</span>
               </div>
               <span class="admin-status-pill warning">สำหรับทดสอบ</span>
             </div>
             <p style="font-size: 0.82rem; color: var(--admin-text-muted); margin-bottom: 16px;">
-              ปรับค่าสไลเดอร์แล้วกด <strong>"ส่งข้อมูลจำลอง"</strong> เพื่อจำลองการส่งข้อมูลเสมือน ESP32 ต่ออยู่จริง
-              ระบบจะอัปเดตหน้าบ้านและประเมินกฎแจ้งเตือนทันที
+              ปรับค่าสไลเดอร์แล้วกด <strong>"ส่งข้อมูลจำลอง"</strong> เพื่อทดสอบการแสดงผลและระบบแจ้งเตือน Web Push เข้ามือถือทันที
             </p>
 
             <div class="admin-slider-row">
               <div class="admin-slider-label-row">
-                <span>🌡️ อุณหภูมิ (Temperature):</span>
-                <span id="simValTemp">26.5 °C</span>
+                <span>⚡ แรงดันไฟฟ้า (Voltage):</span>
+                <span id="simValVoltage">232.0 V</span>
               </div>
-              <input type="range" class="admin-range-input" id="simRangeTemp" min="15" max="45" step="0.5" value="26.5"
-                oninput="updateSimLabel('temp', this.value, '°C')">
+              <input type="range" class="admin-range-input" id="simRangeVoltage" min="170" max="265" step="0.5" value="232.0"
+                oninput="updateSimLabel('voltage', this.value, 'V')">
             </div>
 
             <div class="admin-slider-row">
               <div class="admin-slider-label-row">
-                <span>💧 ความชื้น (Humidity):</span>
-                <span id="simValHumid">85.0 %</span>
+                <span>🔌 กระแสไฟฟ้า (Current):</span>
+                <span id="simValCurrent">1.850 A</span>
               </div>
-              <input type="range" class="admin-range-input" id="simRangeHumid" min="30" max="100" step="1" value="85"
-                oninput="updateSimLabel('humid', this.value, '%')">
+              <input type="range" class="admin-range-input" id="simRangeCurrent" min="0" max="20" step="0.1" value="1.85"
+                oninput="updateSimLabel('current', this.value, 'A')">
             </div>
 
             <div class="admin-slider-row">
               <div class="admin-slider-label-row">
-                <span>☀️ ความเข้มแสง (Light Lux):</span>
-                <span id="simValLux">450 lux</span>
+                <span>💡 กำลังไฟฟ้า (Power):</span>
+                <span id="simValPower">420.0 W</span>
               </div>
-              <input type="range" class="admin-range-input" id="simRangeLux" min="0" max="1500" step="25" value="450"
-                oninput="updateSimLabel('lux', this.value, 'lux')">
+              <input type="range" class="admin-range-input" id="simRangePower" min="0" max="3500" step="10" value="420"
+                oninput="updateSimLabel('power', this.value, 'W')">
             </div>
 
             <div class="admin-slider-row">
               <div class="admin-slider-label-row">
-                <span>☁️ ก๊าซ CO₂:</span>
-                <span id="simValCo2">520 ppm</span>
+                <span>🔋 พลังงานสะสม (Energy):</span>
+                <span id="simValEnergy">1.250 kWh</span>
               </div>
-              <input type="range" class="admin-range-input" id="simRangeCo2" min="300" max="2000" step="20" value="520"
-                oninput="updateSimLabel('co2', this.value, 'ppm')">
+              <input type="range" class="admin-range-input" id="simRangeEnergy" min="0" max="150" step="0.5" value="1.25"
+                oninput="updateSimLabel('energy', this.value, 'kWh')">
+            </div>
+
+            <div class="admin-slider-row">
+              <div class="admin-slider-label-row">
+                <span>〰️ ความถี่ (Frequency):</span>
+                <span id="simValFrequency">50.0 Hz</span>
+              </div>
+              <input type="range" class="admin-range-input" id="simRangeFrequency" min="47" max="53" step="0.1" value="50.0"
+                oninput="updateSimLabel('frequency', this.value, 'Hz')">
+            </div>
+
+            <div class="admin-slider-row">
+              <div class="admin-slider-label-row">
+                <span>🎯 Power Factor (PF):</span>
+                <span id="simValPf">0.98</span>
+              </div>
+              <input type="range" class="admin-range-input" id="simRangePf" min="0.4" max="1.0" step="0.01" value="0.98"
+                oninput="updateSimLabel('pf', this.value, '')">
             </div>
 
             <!-- Quick Presets -->
             <div style="display: flex; gap: 8px; margin: 16px 0; flex-wrap: wrap;">
               <button type="button" class="admin-btn outline" style="font-size: 0.78rem; padding: 6px 10px;"
                 onclick="applySimPreset('normal')">
-                🌱 สภาพแวดล้อมปกติ
+                ✅ ไฟปกติ (232V / 420W)
               </button>
               <button type="button" class="admin-btn outline"
-                style="font-size: 0.78rem; padding: 6px 10px; color: #ef4444;" onclick="applySimPreset('high-temp')">
-                🔥 ทดสอบอุณหภูมิสูง (33°C)
+                style="font-size: 0.78rem; padding: 6px 10px; color: #f59e0b;" onclick="applySimPreset('overvoltage')">
+                ⚡ ทดสอบไฟเกิน (255V)
               </button>
               <button type="button" class="admin-btn outline"
-                style="font-size: 0.78rem; padding: 6px 10px; color: #0284c7;" onclick="applySimPreset('low-humid')">
-                💧 ทดสอบความชื้นต่ำ (65%)
+                style="font-size: 0.78rem; padding: 6px 10px; color: #ef4444;" onclick="applySimPreset('overload')">
+                🚨 ทดสอบ Overload (2,800W)
               </button>
             </div>
 
             <button type="button" class="admin-btn primary" style="width: 100%;" onclick="submitSimulateTelemetry()">
-              🚀 ส่งข้อมูลจำลองเข้าสู่ระบบทันที (Inject Telemetry)
+              🚀 ส่งข้อมูลจำลองเข้าสู่ระบบทันที (Inject PZEM Telemetry)
             </button>
           </div>
         </div>
@@ -555,75 +588,86 @@
 
             <div class="admin-grid-2" style="margin-bottom: 0;">
               <div class="admin-input-group">
-                <label class="admin-input-label">🌡️ อุณหภูมิต่ำสุด (Temp Min °C):</label>
-                <input type="number" id="targetTempMin" class="admin-input" value="24" step="0.5">
+                <label class="admin-input-label">⚡ แรงดันต่ำสุด (Voltage Min V):</label>
+                <input type="number" id="targetVoltageMin" class="admin-input" value="200" step="1">
               </div>
               <div class="admin-input-group">
-                <label class="admin-input-label">🌡️ อุณหภูมิสูงสุด (Temp Max °C):</label>
-                <input type="number" id="targetTempMax" class="admin-input" value="28" step="0.5">
-              </div>
-            </div>
-
-            <div class="admin-grid-2" style="margin-bottom: 0;">
-              <div class="admin-input-group">
-                <label class="admin-input-label">💧 ความชื้นต่ำสุด (Humid Min %):</label>
-                <input type="number" id="targetHumidMin" class="admin-input" value="80" step="1">
-              </div>
-              <div class="admin-input-group">
-                <label class="admin-input-label">💧 ความชื้นสูงสุด (Humid Max %):</label>
-                <input type="number" id="targetHumidMax" class="admin-input" value="90" step="1">
+                <label class="admin-input-label">⚡ แรงดันสูงสุด (Voltage Max V):</label>
+                <input type="number" id="targetVoltageMax" class="admin-input" value="245" step="1">
               </div>
             </div>
 
             <div class="admin-grid-2" style="margin-bottom: 0;">
               <div class="admin-input-group">
-                <label class="admin-input-label">☀️ แสงสว่างต่ำสุด (Lux Min):</label>
-                <input type="number" id="targetLuxMin" class="admin-input" value="200" step="50">
+                <label class="admin-input-label">🔌 กระแสสูงสุด (Current Max A):</label>
+                <input type="number" id="targetCurrentMax" class="admin-input" value="10" step="0.5">
               </div>
               <div class="admin-input-group">
-                <label class="admin-input-label">☀️ แสงสว่างสูงสุด (Lux Max):</label>
-                <input type="number" id="targetLuxMax" class="admin-input" value="1000" step="50">
+                <label class="admin-input-label">🚨 กำลังไฟสูงสุด (Power Max W):</label>
+                <input type="number" id="targetPowerMax" class="admin-input" value="2200" step="50">
+              </div>
+            </div>
+
+            <div class="admin-grid-2" style="margin-bottom: 0;">
+              <div class="admin-input-group">
+                <label class="admin-input-label">〰️ ความถี่ต่ำสุด (Freq Min Hz):</label>
+                <input type="number" id="targetFreqMin" class="admin-input" value="49.0" step="0.1">
+              </div>
+              <div class="admin-input-group">
+                <label class="admin-input-label">〰️ ความถี่สูงสุด (Freq Max Hz):</label>
+                <input type="number" id="targetFreqMax" class="admin-input" value="51.0" step="0.1">
+              </div>
+            </div>
+
+            <div class="admin-grid-2" style="margin-bottom: 0;">
+              <div class="admin-input-group">
+                <label class="admin-input-label">🎯 Power Factor ขั้นต่ำ (PF Min):</label>
+                <input type="number" id="targetPfMin" class="admin-input" value="0.70" step="0.05">
+              </div>
+              <div class="admin-input-group">
+                <label class="admin-input-label">💰 อัตราค่าไฟ (บาท/kWh):</label>
+                <input type="number" id="targetTariffRate" class="admin-input" value="4.20" step="0.05">
               </div>
             </div>
 
             <div class="admin-input-group">
-              <label class="admin-input-label">☁️ ระดับ CO₂ สูงสุดที่ยอมรับได้ (CO2 Max ppm):</label>
-              <input type="number" id="targetCo2Max" class="admin-input" value="1000" step="50">
+              <label class="admin-input-label">🔋 แจ้งเตือนพลังงานสะสม (Energy Max kWh):</label>
+              <input type="number" id="targetEnergyMax" class="admin-input" value="100" step="5">
             </div>
           </div>
 
-          <!-- Climate Profiles Presets -->
+          <!-- Electrical Safety Presets -->
           <div class="admin-card">
             <div class="admin-card-header">
               <div class="admin-card-title">
-                <span>🌱 โปรไฟล์สภาพแวดล้อมสำเร็จรูป (Presets)</span>
+                <span>⚡ โปรไฟล์ความปลอดภัยไฟฟ้าสำเร็จรูป (Presets)</span>
               </div>
             </div>
             <p style="font-size: 0.85rem; color: var(--admin-text-muted); margin-bottom: 16px;">
-              กดเลือกโปรไฟล์เพื่อตั้งค่าเกณฑ์ความปลอดภัยมาตรฐานสำหรับพืชแต่ละชนิดอัตโนมัติ:
+              กดเลือกโปรไฟล์เพื่อตั้งค่าเกณฑ์แจ้งเตือนไฟฟ้าตามขนาดเบรกเกอร์อัตโนมัติ:
             </p>
 
             <div style="display: flex; flex-direction: column; gap: 10px;">
-              <div class="admin-relay-item" style="cursor: pointer;" onclick="applyCropPreset('mushroom')">
+              <div class="admin-relay-item" style="cursor: pointer;" onclick="applyPowerPreset('light5a')">
                 <div>
-                  <div class="admin-relay-name">🍄 โรงเรือนเห็ดนางฟ้า / เห็ดโคน</div>
-                  <div class="admin-relay-sub">อุณหภูมิ 24 - 28 °C • ความชื้น 80 - 90 % • CO₂ &lt; 1,000 ppm</div>
+                  <div class="admin-relay-name">💡 โหลดเบา / อุปกรณ์สำนักงาน (5A)</div>
+                  <div class="admin-relay-sub">แรงดัน 200-245 V • กระแส ≤ 5 A • กำลังไฟ ≤ 1,100 W</div>
                 </div>
                 <button type="button" class="admin-btn outline" style="font-size: 0.78rem;">ใช้งาน</button>
               </div>
 
-              <div class="admin-relay-item" style="cursor: pointer;" onclick="applyCropPreset('melon')">
+              <div class="admin-relay-item" style="cursor: pointer;" onclick="applyPowerPreset('home10a')">
                 <div>
-                  <div class="admin-relay-name">🍈 โรงเรือนเมล่อนญี่ปุ่น</div>
-                  <div class="admin-relay-sub">อุณหภูมิ 26 - 32 °C • ความชื้น 60 - 75 % • แสง 500 - 1,200 lux</div>
+                  <div class="admin-relay-name">🏠 บ้านพักอาศัยทั่วไป (10A - มาตรฐาน)</div>
+                  <div class="admin-relay-sub">แรงดัน 200-245 V • กระแส ≤ 10 A • กำลังไฟ ≤ 2,200 W</div>
                 </div>
                 <button type="button" class="admin-btn outline" style="font-size: 0.78rem;">ใช้งาน</button>
               </div>
 
-              <div class="admin-relay-item" style="cursor: pointer;" onclick="applyCropPreset('salad')">
+              <div class="admin-relay-item" style="cursor: pointer;" onclick="applyPowerPreset('heavy20a')">
                 <div>
-                  <div class="admin-relay-name">🥗 ผักสลัดไฮโดรโปนิกส์</div>
-                  <div class="admin-relay-sub">อุณหภูมิ 22 - 27 °C • ความชื้น 65 - 80 % • แสง 300 - 800 lux</div>
+                  <div class="admin-relay-name">🏭 โหลดหนัก / เครื่องปรับอากาศ (20A)</div>
+                  <div class="admin-relay-sub">แรงดัน 195-248 V • กระแส ≤ 20 A • กำลังไฟ ≤ 4,400 W</div>
                 </div>
                 <button type="button" class="admin-btn outline" style="font-size: 0.78rem;">ใช้งาน</button>
               </div>
