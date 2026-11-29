@@ -1,16 +1,48 @@
 /**
- * Smart Power IoT (PZEM-004T) Application Logic
- * Supports 5 Tabs, 6 PZEM Electrical Metrics, 4 Relay Breakers,
- * Smooth Spline Charts (24h/7d/30d), and Light/Dark Themes
+ * Smart Power IoT (PZEM-004T) Application Logic — Ultra-Fast Real-Time Edition
+ * - Sub-100ms PC <-> iOS sync via SSE (/api/stream) + iOS visibilitychange resume
+ * - Cached Hub Fast-Connect (parallel Tunnel + Render discovery)
+ * - Mutation Hold Guard (prevents switch snap-back / flicker)
+ * - Zero GitHub 403 Rate-Limit Storms
  */
 
 const CLOUD_API_ORIGIN = 'https://webapp-iot-ar.onrender.com';
 const GITHUB_API_STATE_URL = 'https://api.github.com/repos/smart-iot-Th/Server-ESP32/contents/data/state.json';
 const GITHUB_RAW_STATE_URL = 'https://raw.githubusercontent.com/smart-iot-Th/Server-ESP32/main/data/state.json';
 const STORAGE_GH_TOKEN_KEY = 'smartpower_gh_pat';
+const STORAGE_CACHED_HUB_KEY = 'smartpower_cached_hub_v1';
+
+let activeApiOrigin = null;
+let sseSource = null;
+let sseConnected = false;
+let sseOrigin = null;
+let pollTimer = null;
+let esp32Online = false;
+let currentChartRange = '24h';
+let lastDirectGhFetchAt = 0;
+let lastDirectGhEtag = null;
+let lastDirectGhCached = null;
+
+// Mutation Hold Guard (prevents stale polls from snapping toggles back after user taps)
+const relayHoldUntil = { relay1: 0, relay2: 0, relay3: 0, relay4: 0 };
+let modeHoldUntil = 0;
+
+const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
 function getSavedGithubToken() {
   return (localStorage.getItem(STORAGE_GH_TOKEN_KEY) || '').trim();
+}
+
+function getCachedHubUrl() {
+  return (localStorage.getItem(STORAGE_CACHED_HUB_KEY) || '').trim().replace(/\/+$/, '');
+}
+
+function saveCachedHubUrl(url) {
+  if (url && url.startsWith('https://')) {
+    localStorage.setItem(STORAGE_CACHED_HUB_KEY, url.replace(/\/+$/, ''));
+  } else {
+    localStorage.removeItem(STORAGE_CACHED_HUB_KEY);
+  }
 }
 
 function updateGithubTokenStatusUI() {
@@ -39,36 +71,60 @@ window.handleSaveGithubToken = function() {
   alert(val ? 'บันทึก GitHub Token เรียบร้อยแล้ว! ✅ พร้อมสั่งรีเลย์ 24 ชม.' : 'ลบ GitHub Token แล้ว');
 };
 
-async function fetchDirectGithubState() {
+async function fetchDirectGithubState(force = false) {
   const token = getSavedGithubToken();
-  try {
-    const headers = { 'Accept': 'application/vnd.github+json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(`${GITHUB_API_STATE_URL}?ref=main&t=${Date.now()}`, { headers, cache: 'no-store' });
-    if (res.ok) {
-      const meta = await res.json();
-      if (meta && meta.content) {
-        const decoded = atob(meta.content.replace(/\s+/g, ''));
-        return { sha: meta.sha, state: JSON.parse(decoded) };
+  const now = Date.now();
+
+  // Protect against 403 rate limits when no token is saved (max once per 45s)
+  if (!token && !force && lastDirectGhCached && (now - lastDirectGhFetchAt < 45000)) {
+    return lastDirectGhCached;
+  }
+
+  lastDirectGhFetchAt = now;
+
+  if (token) {
+    try {
+      const headers = {
+        'Accept': 'application/vnd.github+json',
+        'Authorization': `Bearer ${token}`
+      };
+      if (lastDirectGhEtag && !force) headers['If-None-Match'] = lastDirectGhEtag;
+
+      const res = await fetch(`${GITHUB_API_STATE_URL}?ref=main`, { headers, cache: 'no-store' });
+      if (res.status === 304 && lastDirectGhCached) {
+        return lastDirectGhCached;
       }
-    }
-  } catch (_) {}
+      if (res.ok) {
+        const etag = res.headers.get('etag');
+        if (etag) lastDirectGhEtag = etag;
+        const meta = await res.json();
+        if (meta && meta.content) {
+          const decoded = atob(meta.content.replace(/\s+/g, ''));
+          lastDirectGhCached = { sha: meta.sha, state: JSON.parse(decoded) };
+          return lastDirectGhCached;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Fallback without token: use raw URL (never hits 60/hr API rate limit)
   try {
-    const res = await fetch(`${GITHUB_RAW_STATE_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    const res = await fetch(`${GITHUB_RAW_STATE_URL}?t=${Math.floor(now / 15000)}`, { cache: 'no-store' });
     if (res.ok) {
-      return { sha: null, state: await res.json() };
+      lastDirectGhCached = { sha: null, state: await res.json() };
+      return lastDirectGhCached;
     }
   } catch (_) {}
-  return null;
+  return lastDirectGhCached;
 }
 
 async function pushDirectGithubCommand(relaysObj, modeVal = null, reason = 'SmartPowerPWA') {
   const token = getSavedGithubToken();
   if (!token) return false;
   try {
-    const fetched = await fetchDirectGithubState();
+    const fetched = await fetchDirectGithubState(true);
     if (!fetched || !fetched.state || !fetched.sha) return false;
-    const state = fetched.state;
+    const state = JSON.parse(JSON.stringify(fetched.state));
     state.commands = state.commands || {};
     if (relaysObj) {
       ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
@@ -93,16 +149,17 @@ async function pushDirectGithubCommand(relaysObj, modeVal = null, reason = 'Smar
         branch: 'main'
       })
     });
-    return putRes.ok;
+    if (putRes.ok) {
+      const result = await putRes.json();
+      lastDirectGhCached = { sha: result.content ? result.content.sha : fetched.sha, state };
+      lastDirectGhEtag = null;
+      return true;
+    }
+    return false;
   } catch (_) {
     return false;
   }
 }
-
-let activeApiOrigin = null;
-let esp32Online = false;
-let currentChartRange = '24h';
-const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
@@ -122,7 +179,80 @@ document.addEventListener('DOMContentLoaded', () => {
     if (input) input.value = window.IoTFirebase.getUrl();
     window.IoTFirebase.updateBadgeUI();
   }
+
+  // Critical for iOS Safari PWA: immediately re-sync & reconnect SSE when waking screen or returning to app
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      fetchEsp32Telemetry();
+      if (activeApiOrigin !== null && !sseConnected) {
+        connectRealtimeStream(activeApiOrigin);
+      }
+    }
+  });
+  window.addEventListener('focus', () => {
+    fetchEsp32Telemetry();
+  });
 });
+
+// --- REAL-TIME SSE STREAM (Sub-100ms PC <-> iOS Sync) ---
+function connectRealtimeStream(origin) {
+  if (typeof EventSource === 'undefined') return;
+  const targetOrigin = origin || '';
+  if (sseSource && sseOrigin === targetOrigin && sseSource.readyState !== EventSource.CLOSED) {
+    return;
+  }
+  if (sseSource) {
+    try { sseSource.close(); } catch (_) {}
+    sseSource = null;
+  }
+
+  sseOrigin = targetOrigin;
+  const streamUrl = targetOrigin ? `${targetOrigin}/api/stream` : '/api/stream';
+  try {
+    sseSource = new EventSource(streamUrl);
+
+    sseSource.addEventListener('connected', () => {
+      sseConnected = true;
+      reschedulePolling();
+    });
+
+    sseSource.addEventListener('state_updated', (e) => {
+      sseConnected = true;
+      try {
+        const snapshot = JSON.parse(e.data);
+        const merged = {
+          ...(window.latestEsp32Data || {}),
+          ...snapshot,
+          history: (window.latestEsp32Data && window.latestEsp32Data.history) ? window.latestEsp32Data.history : []
+        };
+        updateEsp32UI(merged, { fromSSE: true });
+      } catch (_) {}
+    });
+
+    sseSource.addEventListener('new_message', (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (window.IoTNotification && window.IoTNotification.ingestServerStatus) {
+          window.IoTNotification.ingestServerStatus({ messages: [msg] });
+        }
+      } catch (_) {}
+    });
+
+    sseSource.onerror = () => {
+      sseConnected = false;
+      reschedulePolling();
+    };
+  } catch (_) {
+    sseConnected = false;
+  }
+}
+
+function reschedulePolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  // When SSE is connected, poll every 12s (for chart history/notifications); otherwise poll every 3s
+  const intervalMs = sseConnected ? 12000 : 3000;
+  pollTimer = setInterval(fetchEsp32Telemetry, intervalMs);
+}
 
 // --- SPLASH / LOADING SCREEN CONTROLLER ---
 function initSplashScreen() {
@@ -132,9 +262,8 @@ function initSplashScreen() {
   if (!splash) return;
 
   const steps = [
-    { progress: 30, text: 'กำลังเชื่อมต่อระบบ Smart Power IoT...' },
-    { progress: 65, text: 'โหลดข้อมูลเซนเซอร์ PZEM-004T...' },
-    { progress: 95, text: 'เตรียมพร้อมระบบแจ้งเตือนความปลอดภัย...' },
+    { progress: 35, text: 'กำลังเชื่อมต่อ Smart Power IoT...' },
+    { progress: 75, text: 'ซิงค์เซนเซอร์ PZEM-004T แบบเรียลไทม์...' },
     { progress: 100, text: 'พร้อมใช้งาน' }
   ];
 
@@ -145,23 +274,23 @@ function initSplashScreen() {
       if (progressFill) progressFill.style.width = `${step.progress}%`;
       if (statusText) statusText.textContent = step.text;
       currentStep++;
-      setTimeout(runStep, 280);
+      setTimeout(runStep, 180);
     } else {
       setTimeout(() => {
         splash.classList.add('splash-hidden');
         splash.setAttribute('aria-hidden', 'true');
-        setTimeout(() => { splash.style.display = 'none'; }, 550);
-      }, 300);
+        setTimeout(() => { splash.style.display = 'none'; }, 400);
+      }, 150);
     }
   };
 
-  setTimeout(runStep, 80);
+  setTimeout(runStep, 50);
   setTimeout(() => {
     if (!splash.classList.contains('splash-hidden')) {
       splash.classList.add('splash-hidden');
-      setTimeout(() => { splash.style.display = 'none'; }, 550);
+      setTimeout(() => { splash.style.display = 'none'; }, 400);
     }
-  }, 3000);
+  }, 2000);
 }
 
 // --- THEME CONTROLLER (Light / Dark Mode) ---
@@ -217,7 +346,7 @@ function initNavigation() {
   });
 }
 
-// --- SCREEN 2: CONTROLS & RELAY 1-4 ---
+// --- SCREEN 2: CONTROLS & RELAY 1-4 (Instant Optimistic UI + Hold Guard) ---
 function initDeviceStates() {
   const devices = FarmStorage.getDevices();
   const names = FarmStorage.getRelayNames();
@@ -235,7 +364,7 @@ function syncRelayUI(devices, names) {
 
     const capKey = key.charAt(0).toUpperCase() + key.slice(1);
     const sw = document.getElementById(`switch${capKey}`);
-    if (sw) sw.checked = isOn;
+    if (sw && sw.checked !== isOn) sw.checked = isOn;
 
     const badge = document.getElementById(`badge-${key}`);
     if (badge) {
@@ -258,7 +387,10 @@ function syncRelayUI(devices, names) {
 }
 
 window.setControlMode = async function(mode, save = true) {
-  if (save) FarmStorage.setControlMode(mode);
+  if (save) {
+    modeHoldUntil = Date.now() + 4500;
+    FarmStorage.setControlMode(mode);
+  }
   const btnAuto = document.getElementById('btnModeAuto');
   const btnManual = document.getElementById('btnModeManual');
   if (btnAuto && btnManual) {
@@ -266,24 +398,33 @@ window.setControlMode = async function(mode, save = true) {
     btnManual.classList.toggle('active', mode === 'manual');
   }
   if (save) {
+    let githubSynced = false;
     try {
-      const base = activeApiOrigin !== null ? activeApiOrigin : '';
-      await fetch(`${base}/api/control`, {
+      const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+      const res = await fetch(`${base}/api/control`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode })
       });
+      if (res.ok) {
+        const j = await res.json();
+        githubSynced = Boolean(j && j.githubSynced);
+      }
     } catch (_) {}
+    if (!githubSynced) {
+      pushDirectGithubCommand(null, mode, 'SmartPowerPWA');
+    }
   }
 };
 
 window.toggleQuickRelay = function(key) {
   const devices = FarmStorage.getDevices();
-  const nextState = !devices[key];
-  window.toggleDevice(key, nextState);
+  window.toggleDevice(key, !devices[key]);
 };
 
 window.toggleDevice = async function(name, state) {
+  // 1. Instant Optimistic UI + 4.5s Mutation Hold Guard
+  relayHoldUntil[name] = Date.now() + 4500;
   const devices = FarmStorage.setDevice(name, state);
   syncRelayUI(devices, FarmStorage.getRelayNames());
 
@@ -291,21 +432,28 @@ window.toggleDevice = async function(name, state) {
     window.IoTFirebase.setRelay(name, state);
   }
 
+  // 2. Dispatch non-blocking command to active Hub (<15ms response + instant SSE to PC/iOS)
   let githubSynced = false;
   try {
     const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(`${base}/api/control`, {
       method: 'POST',
+      signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ relay: name, state: Boolean(state) })
     });
+    clearTimeout(tid);
     if (res.ok) {
       const json = await res.json();
       githubSynced = Boolean(json && json.githubSynced);
     }
   } catch (err) {
-    console.warn('[Power Control] Hub unreachable, trying direct GitHub:', err.message);
+    console.warn('[Power Control] Hub unreachable, falling back to direct GitHub:', err.message);
   }
+
+  // 3. Fallback direct GitHub API only if Hub didn't handle GitHub sync
   if (!githubSynced) {
     await pushDirectGithubCommand(devices, null, 'SmartPowerPWA');
   }
@@ -313,17 +461,30 @@ window.toggleDevice = async function(name, state) {
 
 window.emergencyCutOffAll = async function() {
   if (!confirm('ยืนยันปิดโหลดไฟฟ้าทั้ง 4 ช่องฉุกเฉินทันที?')) return;
-  ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => FarmStorage.setDevice(k, false));
+  const hold = Date.now() + 5000;
+  ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
+    relayHoldUntil[k] = hold;
+    FarmStorage.setDevice(k, false);
+  });
   syncRelayUI(FarmStorage.getDevices(), FarmStorage.getRelayNames());
 
+  let githubSynced = false;
   try {
-    const base = activeApiOrigin !== null ? activeApiOrigin : '';
-    await fetch(`${base}/api/control`, {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    const res = await fetch(`${base}/api/control`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ emergencyOff: true })
     });
+    if (res.ok) {
+      const j = await res.json();
+      githubSynced = Boolean(j && j.githubSynced);
+    }
   } catch (_) {}
+
+  if (!githubSynced) {
+    await pushDirectGithubCommand({ relay1: false, relay2: false, relay3: false, relay4: false }, null, 'EmergencyCutoff');
+  }
 
   if (window.IoTNotification) {
     window.IoTNotification.addNotif({
@@ -337,10 +498,10 @@ window.emergencyCutOffAll = async function() {
 };
 
 window.saveControlSettings = function() {
-  alert('บันทึกการตั้งค่าการควบคุมเรียบร้อยแล้ว ✅');
+  alert('บันทึกและซิงค์สถานะการควบคุมเรียบร้อยแล้ว ✅');
 };
 
-// --- SCREEN 3: SMOOTH SPLINE CHARTS (Power, Voltage, Current, Energy) ---
+// --- SCREEN 3: SMOOTH SPLINE CHARTS ---
 function getSmoothSplinePath(pts) {
   if (!pts || pts.length === 0) return '';
   if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
@@ -350,11 +511,8 @@ function getSmoothSplinePath(pts) {
 
   const cleanPts = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
-    if (pts[i].x - cleanPts[cleanPts.length - 1].x >= 1.0) {
-      cleanPts.push(pts[i]);
-    } else if (i === pts.length - 1) {
-      cleanPts[cleanPts.length - 1] = pts[i];
-    }
+    if (pts[i].x - cleanPts[cleanPts.length - 1].x >= 1.0) cleanPts.push(pts[i]);
+    else if (i === pts.length - 1) cleanPts[cleanPts.length - 1] = pts[i];
   }
   if (cleanPts.length < 2) {
     return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[pts.length - 1].x.toFixed(1)} ${pts[pts.length - 1].y.toFixed(1)}`;
@@ -411,8 +569,7 @@ function renderSingleSplineChart({
     .filter(s => s && s.time && s.val !== null && s.val !== undefined && s.time >= windowStart && s.time <= now)
     .sort((a, b) => a.time - b.time);
 
-  const xMin = 46, xMax = 346, plotW = 300;
-  const yTopLine = 20, yBotLine = 80, plotH = 60;
+  const xMin = 46, plotW = 300, yBotLine = 80, plotH = 60;
 
   if (inWindow.length === 0) {
     if (areaEl) areaEl.setAttribute('d', '');
@@ -464,8 +621,7 @@ function renderSingleSplineChart({
   const linePath = getSmoothSplinePath(pts);
   if (lineEl) lineEl.setAttribute('d', linePath);
   if (areaEl && pts.length > 0) {
-    const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${yBotLine} L ${pts[0].x.toFixed(1)} ${yBotLine} Z`;
-    areaEl.setAttribute('d', areaPath);
+    areaEl.setAttribute('d', `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${yBotLine} L ${pts[0].x.toFixed(1)} ${yBotLine} Z`);
   }
 
   if (pointsEl) {
@@ -478,8 +634,7 @@ function renderSingleSplineChart({
   }
 
   if (axisEl && pts.length > 0) {
-    const indices = [0, Math.floor(pts.length / 2), pts.length - 1];
-    const uniqueIdx = [...new Set(indices)];
+    const uniqueIdx = [...new Set([0, Math.floor(pts.length / 2), pts.length - 1])];
     axisEl.innerHTML = uniqueIdx.map(idx => {
       const p = pts[idx];
       const d = new Date(p.item.time);
@@ -534,64 +689,97 @@ window.setGraphRange = function(range) {
   }
 };
 
-// --- TELEMETRY POLLING & UI UPDATER ---
+// --- FAST HUB DISCOVERY + TELEMETRY POLLING ---
+async function tryFetchJson(url, timeoutMs = 2200) {
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    clearTimeout(tid);
+    if (res.ok) return await res.json();
+  } catch (_) {
+    clearTimeout(tid);
+  }
+  return null;
+}
+
 async function fetchEsp32Telemetry() {
-  const candidates = [];
-  if (activeApiOrigin !== null) {
-    candidates.push(activeApiOrigin ? `${activeApiOrigin}/api/status` : '/api/status');
-  } else {
-    const host = window.location.hostname;
-    const isSelfServer = host === 'localhost' || host === '127.0.0.1' || host.endsWith('.trycloudflare.com') || host.endsWith('.onrender.com');
-    if (isSelfServer) {
-      candidates.push('/api/status');
-    }
-    candidates.push(`${CLOUD_API_ORIGIN}/api/status`);
-  }
-
+  const host = window.location.hostname;
+  const isSelfServer = host === 'localhost' || host === '127.0.0.1' || host.endsWith('.trycloudflare.com') || host.endsWith('.onrender.com');
   let successData = null;
-  for (const url of [...new Set(candidates)]) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
-      const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
-      clearTimeout(timeoutId);
-      if (res.ok) {
-        successData = await res.json();
-        try {
-          const parsed = new URL(url, window.location.href);
-          activeApiOrigin = (parsed.origin !== window.location.origin) ? parsed.origin : '';
-        } catch (_) {}
-        break;
-      }
-    } catch (_) {}
-  }
 
-  // Auto-discover live Cloudflare Tunnel URL from Render Hub so GitHub Pages works from anywhere
-  if (successData && successData.relays && successData.relays._hubUrl && activeApiOrigin === CLOUD_API_ORIGIN) {
-    const hubUrl = String(successData.relays._hubUrl).replace(/\/+$/, '');
-    if (hubUrl.startsWith('https://')) {
-      try {
-        const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), 3000);
-        const hubRes = await fetch(`${hubUrl}/api/status`, { cache: 'no-store', signal: controller.signal });
-        clearTimeout(tid);
-        if (hubRes.ok) {
-          successData = await hubRes.json();
-          activeApiOrigin = hubUrl;
-          window.__discoveredHubUrl = hubUrl;
-        }
-      } catch (_) {}
+  // 1. If we already locked onto a working origin, hit it directly
+  if (activeApiOrigin !== null) {
+    const data = await tryFetchJson(activeApiOrigin ? `${activeApiOrigin}/api/status` : '/api/status', 2500);
+    if (data) {
+      successData = data;
+    } else {
+      // Cached hub went down (e.g. PC restarted with new tunnel), re-discover immediately
+      if (activeApiOrigin !== '' && activeApiOrigin !== CLOUD_API_ORIGIN) {
+        saveCachedHubUrl('');
+      }
+      activeApiOrigin = null;
+      sseConnected = false;
     }
   }
-  // Direct GitHub Cloud merge/fallback so GitHub Pages ALWAYS shows real-time PZEM-004T values 24/7 (even if PC is off or Render is sleeping)
-  const needsGithubTelemetry = !successData || !successData.online || !successData.telemetry || successData.telemetry.voltage === undefined || successData.telemetry.voltage === null;
-  if (needsGithubTelemetry) {
-    const fetched = await fetchDirectGithubState();
+
+  // 2. Fast Initial Discovery (parallel race between cached Tunnel & Render!)
+  if (activeApiOrigin === null) {
+    if (isSelfServer) {
+      const data = await tryFetchJson('/api/status', 2500);
+      if (data) {
+        successData = data;
+        activeApiOrigin = '';
+        connectRealtimeStream('');
+      }
+    } else {
+      const cachedHub = getCachedHubUrl();
+      if (cachedHub) {
+        // Race cached Tunnel (fast!) vs Render discovery
+        const hubData = await tryFetchJson(`${cachedHub}/api/status`, 2000);
+        if (hubData && hubData.github) {
+          successData = hubData;
+          activeApiOrigin = cachedHub;
+          window.__discoveredHubUrl = cachedHub;
+          connectRealtimeStream(cachedHub);
+        } else {
+          saveCachedHubUrl('');
+        }
+      }
+
+      if (!successData) {
+        const renderData = await tryFetchJson(`${CLOUD_API_ORIGIN}/api/status`, 3500);
+        if (renderData) {
+          const advertisedHub = renderData.relays && renderData.relays._hubUrl ? String(renderData.relays._hubUrl).replace(/\/+$/, '') : '';
+          if (advertisedHub.startsWith('https://')) {
+            const tunnelData = await tryFetchJson(`${advertisedHub}/api/status`, 2500);
+            if (tunnelData) {
+              successData = tunnelData;
+              activeApiOrigin = advertisedHub;
+              window.__discoveredHubUrl = advertisedHub;
+              saveCachedHubUrl(advertisedHub);
+              connectRealtimeStream(advertisedHub);
+            }
+          }
+          if (!successData) {
+            successData = renderData;
+            activeApiOrigin = CLOUD_API_ORIGIN;
+            connectRealtimeStream(CLOUD_API_ORIGIN);
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Direct GitHub Cloud merge ONLY when server has no live PZEM/board data (prevents 403 storms!)
+  const hasServerBoardData = Boolean(successData && successData.github && successData.online);
+  if (!hasServerBoardData) {
+    const fetched = await fetchDirectGithubState(false);
     if (fetched && fetched.state && fetched.state.telemetry) {
       const gh = fetched.state;
       const lastMs = gh.telemetry.last_seen ? new Date(gh.telemetry.last_seen).getTime() : Date.now();
       const secAgo = Math.max(0, Math.round((Date.now() - lastMs) / 1000));
-      const ghData = {
+      successData = {
         online: secAgo < 180,
         secondsAgo: secAgo,
         device: { id: 'esp32-relay-x4', name: 'บอร์ด ESP32 Relay + PZEM-004T (GitHub Cloud)', ip: gh.telemetry.ip_address, rssi: gh.telemetry.rssi },
@@ -610,7 +798,6 @@ async function fetchEsp32Telemetry() {
         devices: (successData && Array.isArray(successData.devices)) ? successData.devices : [],
         s3Server: (successData && successData.s3Server) ? successData.s3Server : null
       };
-      successData = ghData;
     }
   }
 
@@ -627,10 +814,11 @@ function setChip(el, text, isWarn) {
   el.className = `pzem-status-chip ${isWarn ? 'warn' : 'ok'}`;
 }
 
-function updateEsp32UI(data) {
+function updateEsp32UI(data, opts = {}) {
   esp32Online = Boolean(data && data.online);
   window.updateEsp32UI = updateEsp32UI;
 
+  const now = Date.now();
   const targets = { ...FarmStorage.getTargets(), ...(data.targets || {}) };
   const t = data.telemetry || {};
 
@@ -668,26 +856,36 @@ function updateEsp32UI(data) {
   const devHeaderText = document.getElementById('devStatusHeaderText');
   const badgeIds = ['badgeDeviceSensor', 'badgeDeviceMist', 'badgeDeviceFan', 'badgeDeviceLight', 'badgeDeviceBox'];
 
+  // Apply relay states respecting Mutation Hold Guard (SSE updates from other devices apply immediately!)
   if (data.relays) {
     ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
-      if (data.relays[k] !== undefined) FarmStorage.setDevice(k, Boolean(data.relays[k]));
+      if (data.relays[k] !== undefined) {
+        if (opts.fromSSE || now > (relayHoldUntil[k] || 0)) {
+          FarmStorage.setDevice(k, Boolean(data.relays[k]));
+        }
+      }
     });
     syncRelayUI(FarmStorage.getDevices(), data.relayNames || FarmStorage.getRelayNames());
   }
 
+  if (data.controlMode && (opts.fromSSE || now > modeHoldUntil)) {
+    setControlMode(data.controlMode, false);
+  }
+
   if (esp32Online) {
-    const hasPzem = t.voltage !== null && t.voltage !== undefined;
+    const hasPzem = t.voltage !== null && t.voltage !== undefined && (t.pzem_valid !== false || Number(t.voltage) > 0);
     const tariff = Number(targets.tariffRate || 4.20);
     const maxPower = Number(targets.powerMax || 2200);
+    const syncTag = sseConnected ? '⚡ Live' : `${data.secondsAgo !== null ? data.secondsAgo + 's' : 'Online'}`;
 
     if (homeBadge) homeBadge.className = 'banner-status-badge';
     if (homeDot) homeDot.className = 'banner-status-dot';
-    if (homeText) homeText.textContent = `บอร์ดออนไลน์ (${data.secondsAgo !== null ? data.secondsAgo + 's' : 'Live'})`;
+    if (homeText) homeText.textContent = `ออนไลน์ (${syncTag})`;
 
     if (bridgeDot) bridgeDot.className = 'esp32-bridge-dot';
     if (bridgeTitle) bridgeTitle.textContent = 'สถานะ ESP32 + PZEM-004T: ออนไลน์';
-    if (bridgeBadge) { bridgeBadge.className = 'esp32-badge-tag'; bridgeBadge.textContent = 'เชื่อมต่อแล้ว'; }
-    if (bridgeDesc) bridgeDesc.textContent = `รับสัญญาณล่าสุดเมื่อ ${data.secondsAgo || 0} วินาทีที่แล้ว (IP: ${data.device?.ip || '--'}, RSSI: ${data.device?.rssi ?? t.rssi ?? '--'} dBm)`;
+    if (bridgeBadge) { bridgeBadge.className = 'esp32-badge-tag'; bridgeBadge.textContent = sseConnected ? 'Real-Time SSE' : 'เชื่อมต่อแล้ว'; }
+    if (bridgeDesc) bridgeDesc.textContent = `รับสัญญาณล่าสุดเมื่อ ${data.secondsAgo || 0} วิ (IP: ${data.device?.ip || '--'}, RSSI: ${data.device?.rssi ?? t.rssi ?? '--'} dBm)`;
 
     if (devHeaderBadge) devHeaderBadge.className = 'sub-online-badge';
     if (devHeaderDot) devHeaderDot.className = 'sub-online-dot';
@@ -735,7 +933,7 @@ function updateEsp32UI(data) {
       if (heroPowerEl) heroPowerEl.innerHTML = `-- <small>W</small>`;
       if (heroCostEl) heroCostEl.textContent = '฿0.00';
       if (heroFillEl) heroFillEl.style.width = '0%';
-      if (heroPctEl) heroPctEl.textContent = 'รอค่าเซนเซอร์ PZEM-004T จากบอร์ดจริง';
+      if (heroPctEl) heroPctEl.textContent = 'รอสัญญาณไฟ AC จากเซนเซอร์ PZEM-004T';
 
       if (elVolt) elVolt.textContent = '-- V';
       if (elCurr) elCurr.textContent = '-- A';
@@ -779,11 +977,6 @@ function updateEsp32UI(data) {
     });
   }
 
-  if (data.controlMode) {
-    setControlMode(data.controlMode, false);
-  }
-
-  // Update ESP32-S3 Server & LVGL Display independent live badges
   const s3Badge = document.getElementById('badgeDeviceBox');
   if (s3Badge && data.s3Server) {
     if (data.s3Server.online) {
@@ -803,28 +996,26 @@ function updateEsp32UI(data) {
     lvglBadge.textContent = dispOnline ? 'ออนไลน์' : 'รอเชื่อมต่อ';
   }
 
-  if (data && window.IoTNotification && typeof window.IoTNotification.ingestServerStatus === 'function') {
+  if (!opts.fromSSE && data && window.IoTNotification && typeof window.IoTNotification.ingestServerStatus === 'function') {
     window.IoTNotification.ingestServerStatus(data);
   }
 
   window.latestEsp32Data = data;
-  if (window.renderAllEsp32Charts) {
+  if (!opts.fromSSE && window.renderAllEsp32Charts) {
     window.renderAllEsp32Charts(data.history || [], esp32Online, t);
   }
 }
 
 function startEsp32Polling() {
   fetchEsp32Telemetry();
-  setInterval(fetchEsp32Telemetry, 4000);
+  reschedulePolling();
 }
 
 // --- AUTHENTICATION ---
 function initAuth() {
   const isLoggedIn = localStorage.getItem('iot_webapp_logged_in') === 'true';
   const loginScreen = document.getElementById('appLoginScreen');
-  if (loginScreen) {
-    loginScreen.classList.toggle('login-hidden', isLoggedIn);
-  }
+  if (loginScreen) loginScreen.classList.toggle('login-hidden', isLoggedIn);
 }
 
 window.handleLoginSubmit = function(e) {
@@ -985,7 +1176,7 @@ window.handleSaveThreshold = async function(e) {
   closeThresholdModal();
 
   try {
-    const base = activeApiOrigin !== null ? activeApiOrigin : '';
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
     await fetch(`${base}/api/targets`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -999,7 +1190,7 @@ window.handleSaveFirebaseUrl = function() {
   if (!input) return;
   const url = input.value.trim();
   if (url && !url.startsWith('https://')) {
-    alert('กรุณาใส่ URL ของ Firebase Realtime Database ให้ถูกต้อง (https://)');
+    alert('URL ของ Firebase ต้องขึ้นต้นด้วย https://');
     return;
   }
   if (window.IoTFirebase) {

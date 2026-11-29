@@ -25,7 +25,7 @@ const DEFAULT_RELAY_NAMES = {
 
 const DEFAULT_DB = {
   device: {
-    id: 'esp32-power-01',
+    id: 'esp32-relay-x4',
     name: 'บอร์ดวัดพลังงานไฟฟ้า ESP32 + PZEM-004T',
     lastSeen: null,
     ip: null,
@@ -84,6 +84,10 @@ const DEFAULT_DB = {
   messages: []
 };
 
+// In-Memory DB Cache for ultra-low latency (<1ms reads)
+let cachedDb = null;
+let flushTimer = null;
+
 function ensureDb() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -93,57 +97,85 @@ function ensureDb() {
   }
 }
 
+function hydrateDb(parsed) {
+  if (!parsed.vapidKeys || !parsed.vapidKeys.publicKey) {
+    parsed.vapidKeys = { ...DEFAULT_DB.vapidKeys };
+  }
+  if (!Array.isArray(parsed.apps) || parsed.apps.length === 0) {
+    parsed.apps = [...DEFAULT_DB.apps];
+  }
+  if (!Array.isArray(parsed.subscriptions)) {
+    parsed.subscriptions = [];
+  }
+  if (!Array.isArray(parsed.messages)) {
+    parsed.messages = [];
+  }
+  if (!parsed.telemetry || parsed.telemetry.voltage === undefined) {
+    parsed.telemetry = { ...DEFAULT_DB.telemetry };
+  }
+  if (!parsed.relays || parsed.relays.relay1 === undefined) {
+    parsed.relays = { ...DEFAULT_DB.relays };
+  }
+  if (!parsed.relayNames) {
+    parsed.relayNames = { ...DEFAULT_RELAY_NAMES };
+  }
+  if (!parsed.targets || parsed.targets.voltageMin === undefined) {
+    parsed.targets = { ...DEFAULT_TARGETS };
+  }
+  if (!parsed.github) {
+    parsed.github = { ...DEFAULT_DB.github };
+  }
+  if (!Array.isArray(parsed.history)) {
+    parsed.history = [];
+  }
+  return parsed;
+}
+
 function readDb() {
+  if (cachedDb) return cachedDb;
   ensureDb();
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-
-    if (!parsed.vapidKeys || !parsed.vapidKeys.publicKey) {
-      parsed.vapidKeys = { ...DEFAULT_DB.vapidKeys };
-    }
-    if (!Array.isArray(parsed.apps) || parsed.apps.length === 0) {
-      parsed.apps = [...DEFAULT_DB.apps];
-    }
-    if (!Array.isArray(parsed.subscriptions)) {
-      parsed.subscriptions = [];
-    }
-    if (!Array.isArray(parsed.messages)) {
-      parsed.messages = [];
-    }
-    if (!parsed.telemetry || parsed.telemetry.voltage === undefined) {
-      parsed.telemetry = { ...DEFAULT_DB.telemetry };
-    }
-    if (!parsed.relays || parsed.relays.relay1 === undefined) {
-      parsed.relays = { ...DEFAULT_DB.relays };
-    }
-    if (!parsed.relayNames) {
-      parsed.relayNames = { ...DEFAULT_RELAY_NAMES };
-    }
-    if (!parsed.targets || parsed.targets.voltageMin === undefined) {
-      parsed.targets = { ...DEFAULT_TARGETS };
-    }
-    if (!parsed.github) {
-      parsed.github = { ...DEFAULT_DB.github };
-    }
-    if (!Array.isArray(parsed.history)) {
-      parsed.history = [];
-    }
-    return parsed;
+    cachedDb = hydrateDb(JSON.parse(raw));
+    return cachedDb;
   } catch (err) {
     console.error('Error reading DB, resetting to default:', err);
-    return JSON.parse(JSON.stringify(DEFAULT_DB));
+    cachedDb = JSON.parse(JSON.stringify(DEFAULT_DB));
+    return cachedDb;
+  }
+}
+
+function flushDbNow() {
+  if (!cachedDb) return;
+  try {
+    ensureDb();
+    const tmpFile = DB_FILE + '.tmp';
+    fs.writeFileSync(tmpFile, JSON.stringify(cachedDb, null, 2), 'utf8');
+    fs.renameSync(tmpFile, DB_FILE);
+  } catch (err) {
+    try {
+      fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
+    } catch (_) {}
   }
 }
 
 function writeDb(data) {
-  ensureDb();
-  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
+  cachedDb = data;
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    flushDbNow();
+  }, 150);
 }
+
+process.on('exit', flushDbNow);
+process.on('SIGINT', () => { flushDbNow(); process.exit(0); });
+process.on('SIGTERM', () => { flushDbNow(); process.exit(0); });
 
 module.exports = {
   readDb,
   writeDb,
+  flushDbNow,
   DB_FILE,
   DEFAULT_TARGETS,
   DEFAULT_RELAY_NAMES

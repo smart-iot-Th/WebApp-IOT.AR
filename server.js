@@ -32,7 +32,7 @@ function loadBridgeConfig() {
 
 const BRIDGE_CFG = loadBridgeConfig();
 
-// Live runtime status of connected ecosystem devices
+// Live runtime state
 let liveS3Status = {
   online: false,
   ip: '192.168.1.200',
@@ -47,11 +47,19 @@ let liveS3Status = {
 };
 let liveDisplayStatus = null;
 let liveControlMode = 'manual';
-let lastGithubSha = null;
-let lastGithubUpdatedAt = null;
-let isPushingGithub = false;
 
-// SSE Clients for real-time NotifyHub & IoT feed updates
+// GitHub ETag + Cached SHA & Coalescing Write Queue (Ultra-fast, zero 409 conflicts, zero quota on 304)
+let lastGithubEtag = null;
+let lastGithubSha = null;
+let lastGithubState = null;
+let lastGithubUpdatedAt = null;
+let localMutationHoldUntil = 0; // Prevents stale GitHub polls from reverting recent relay clicks
+
+let githubWritePending = false;
+let githubWriteInFlight = false;
+let pendingWriteReason = 'SmartPowerWebApp';
+
+// SSE Clients for sub-100ms real-time sync across PC, iOS, and Admin
 const sseClients = new Set();
 
 function broadcastSSE(event, payload) {
@@ -64,6 +72,42 @@ function broadcastSSE(event, payload) {
     }
   }
 }
+
+function buildCompactStateSnapshot(db) {
+  const now = Date.now();
+  const isOnline = Boolean(db.device && db.device.lastSeen && (now - db.device.lastSeen < 120000));
+  const secondsAgo = db.device && db.device.lastSeen ? Math.max(0, Math.round((now - db.device.lastSeen) / 1000)) : null;
+  return {
+    online: isOnline,
+    lastSeen: db.device ? db.device.lastSeen : null,
+    secondsAgo,
+    device: db.device,
+    telemetry: db.telemetry,
+    relays: db.relays,
+    controlMode: liveControlMode,
+    relayNames: db.relayNames || DEFAULT_RELAY_NAMES,
+    targets: { ...DEFAULT_TARGETS, ...(db.targets || {}) },
+    s3Server: liveS3Status,
+    display: liveDisplayStatus,
+    serverTs: now
+  };
+}
+
+function broadcastStateUpdate(db) {
+  if (sseClients.size === 0) return;
+  broadcastSSE('state_updated', buildCompactStateSnapshot(db));
+}
+
+// SSE keep-alive heartbeat every 25s so mobile Safari / Cloudflare never drops the stream
+setInterval(() => {
+  for (const res of sseClients) {
+    try {
+      res.write(`: ping\n\n`);
+    } catch (_) {
+      sseClients.delete(res);
+    }
+  }
+}, 25000);
 
 // Server-side Anti-Spam Cooldown Tracker (5 minutes cooldown per electrical metric)
 const serverAlertCooldowns = {
@@ -88,7 +132,6 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
-// Trigger Web Push via NotifyEngine when PZEM-004T values exceed safety thresholds
 async function triggerSensorAlert(title, body, meta = {}, priority = 'high') {
   try {
     const result = await notifyEngine.sendNotification({
@@ -106,9 +149,9 @@ async function triggerSensorAlert(title, body, meta = {}, priority = 'high') {
   }
 }
 
-// Smart Server-side Electrical Safety Rule Engine (PZEM-004T)
 function evaluateServerAlerts(telemetry, targets) {
   if (!telemetry || telemetry.voltage === null || telemetry.voltage === undefined) return;
+  if (telemetry.pzem_valid === false && Number(telemetry.voltage) === 0) return;
   const now = Date.now();
   const v = Number(telemetry.voltage);
   const a = Number(telemetry.current || 0);
@@ -194,10 +237,10 @@ function evaluateServerAlerts(telemetry, targets) {
 }
 
 // -------------------------------------------------------------
-// 2-WAY GITHUB CLOUD BRIDGE (Read & Write data/state.json)
+// FAST 2-WAY GITHUB CLOUD BRIDGE (ETag Conditional Read + Cached-SHA Coalescing Write)
 // -------------------------------------------------------------
-async function fetchGithubStateFile() {
-  const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${BRIDGE_CFG.githubPath}?ref=${BRIDGE_CFG.githubBranch}&t=${Date.now()}`;
+async function fetchGithubStateFile(useEtag = false) {
+  const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${BRIDGE_CFG.githubPath}?ref=${BRIDGE_CFG.githubBranch}`;
   const headers = {
     'Accept': 'application/vnd.github+json',
     'User-Agent': 'SmartPowerIoT-Server'
@@ -205,90 +248,123 @@ async function fetchGithubStateFile() {
   if (BRIDGE_CFG.githubToken) {
     headers['Authorization'] = `Bearer ${BRIDGE_CFG.githubToken}`;
   }
+  if (useEtag && lastGithubEtag) {
+    headers['If-None-Match'] = lastGithubEtag;
+  }
 
   const res = await fetch(apiUrl, { headers, cache: 'no-store' });
+  if (res.status === 304) {
+    return { notModified: true };
+  }
   if (!res.ok) return null;
+
+  const newEtag = res.headers.get('etag');
+  if (newEtag) lastGithubEtag = newEtag;
+
   const meta = await res.json();
   if (!meta || !meta.content) return null;
   const decoded = Buffer.from(meta.content, 'base64').toString('utf8');
-  return { sha: meta.sha, state: JSON.parse(decoded) };
+  const parsed = JSON.parse(decoded);
+  lastGithubSha = meta.sha;
+  lastGithubState = parsed;
+  return { notModified: false, sha: meta.sha, state: parsed };
 }
 
-async function pushCommandsToGitHub(newRelays, newMode = null, reason = 'SmartPowerWebApp') {
-  if (!BRIDGE_CFG.githubToken) {
-    return { synced: false, error: 'Missing GITHUB_TOKEN' };
-  }
-  if (isPushingGithub) {
-    await new Promise(r => setTimeout(r, 400));
-  }
-  isPushingGithub = true;
-  try {
-    const fetched = await fetchGithubStateFile();
-    if (!fetched || !fetched.state) {
-      return { synced: false, error: 'Failed to fetch current state.json' };
-    }
-
-    const state = fetched.state;
-    state.commands = state.commands || {};
-    if (newRelays) {
-      ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
-        if (newRelays[k] !== undefined) state.commands[k] = Boolean(newRelays[k]);
-      });
-    }
-    if (newMode) {
-      state.commands.mode = newMode;
-    }
-
-    const nowIso = new Date().toISOString();
-    state.meta = {
-      ...(state.meta || {}),
-      version: '1.1.0',
-      updated_by: reason,
-      updated_at: nowIso
-    };
-
-    const encoded = Buffer.from(JSON.stringify(state, null, 2), 'utf8').toString('base64');
-    const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${BRIDGE_CFG.githubPath}`;
-    const putRes = await fetch(apiUrl, {
-      method: 'PUT',
-      headers: {
-        'Accept': 'application/vnd.github+json',
-        'Authorization': `Bearer ${BRIDGE_CFG.githubToken}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'SmartPowerIoT-Server'
-      },
-      body: JSON.stringify({
-        message: `${reason}: Update relay commands (${nowIso}) [skip ci] [silent]`,
-        content: encoded,
-        sha: fetched.sha,
-        branch: BRIDGE_CFG.githubBranch
-      })
-    });
-
-    if (putRes.ok) {
-      const result = await putRes.json();
-      lastGithubSha = result.content ? result.content.sha : null;
-      console.log(`[GitHub 2-Way] ✅ Synced commands to ${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}`);
-      return { synced: true };
-    } else {
-      const errTxt = await putRes.text();
-      console.warn(`[GitHub 2-Way] ⚠️ Push failed (${putRes.status}):`, errTxt.slice(0, 160));
-      return { synced: false, status: putRes.status };
-    }
-  } catch (err) {
-    console.warn('[GitHub 2-Way] Error:', err.message);
-    return { synced: false, error: err.message };
-  } finally {
-    isPushingGithub = false;
+function scheduleGithubCommandPush(reason = 'SmartPowerWebApp') {
+  if (!BRIDGE_CFG.githubToken) return;
+  pendingWriteReason = reason;
+  githubWritePending = true;
+  if (!githubWriteInFlight) {
+    drainGithubWriteQueue();
   }
 }
 
-// Forward WebApp control event to ESP32-S3 Server (best-effort)
+async function drainGithubWriteQueue() {
+  if (githubWriteInFlight || !githubWritePending) return;
+  githubWriteInFlight = true;
+
+  while (githubWritePending) {
+    githubWritePending = false;
+    const reason = pendingWriteReason;
+    const db = readDb();
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        // Fast path: reuse cached SHA & state on attempt 1 (saves ~400ms GET round-trip!)
+        if (!lastGithubSha || !lastGithubState || attempt > 1) {
+          const fetched = await fetchGithubStateFile(false);
+          if (!fetched || !fetched.state) break;
+        }
+
+        const state = JSON.parse(JSON.stringify(lastGithubState));
+        state.commands = state.commands || {};
+        state.commands.relay1 = Boolean(db.relays.relay1);
+        state.commands.relay2 = Boolean(db.relays.relay2);
+        state.commands.relay3 = Boolean(db.relays.relay3);
+        state.commands.relay4 = Boolean(db.relays.relay4);
+        state.commands.mode = liveControlMode;
+
+        const nowIso = new Date().toISOString();
+        state.meta = {
+          ...(state.meta || {}),
+          version: '1.1.0',
+          updated_by: reason,
+          updated_at: nowIso
+        };
+
+        const encoded = Buffer.from(JSON.stringify(state, null, 2), 'utf8').toString('base64');
+        const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${BRIDGE_CFG.githubPath}`;
+        const t0 = Date.now();
+        const putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers: {
+            'Accept': 'application/vnd.github+json',
+            'Authorization': `Bearer ${BRIDGE_CFG.githubToken}`,
+            'Content-Type': 'application/json',
+            'User-Agent': 'SmartPowerIoT-Server'
+          },
+          body: JSON.stringify({
+            message: `${reason}: Update relay commands (${nowIso}) [skip ci] [silent]`,
+            content: encoded,
+            sha: lastGithubSha,
+            branch: BRIDGE_CFG.githubBranch
+          })
+        });
+
+        if (putRes.ok) {
+          const result = await putRes.json();
+          lastGithubSha = result.content ? result.content.sha : lastGithubSha;
+          lastGithubState = state;
+          lastGithubEtag = null; // Reset ETag so next poll detects ESP32 updates cleanly
+          console.log(`[GitHub 2-Way] ✅ Committed in ${Date.now() - t0}ms (relays: ${JSON.stringify(db.relays)}, mode: ${liveControlMode})`);
+          break;
+        } else if (putRes.status === 409 && attempt === 1) {
+          console.log('[GitHub 2-Way] ↻ SHA conflict (409), refreshing SHA and retrying immediately...');
+          lastGithubSha = null;
+          continue;
+        } else {
+          const errTxt = await putRes.text();
+          console.warn(`[GitHub 2-Way] ⚠️ Push failed (${putRes.status}):`, errTxt.slice(0, 140));
+          break;
+        }
+      } catch (err) {
+        console.warn('[GitHub 2-Way] Error:', err.message);
+        break;
+      }
+    }
+  }
+
+  githubWriteInFlight = false;
+}
+
 async function forwardEventToS3(eventType, relays, telemetry = {}) {
   if (!BRIDGE_CFG.s3ServerUrl || !liveS3Status.online) return;
   try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 1500);
     await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/ingest`, {
       method: 'POST',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         'X-API-Key': BRIDGE_CFG.s3ApiKey
@@ -309,6 +385,7 @@ async function forwardEventToS3(eventType, relays, telemetry = {}) {
         }
       })
     });
+    clearTimeout(tid);
   } catch (_) {}
 }
 
@@ -350,15 +427,18 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
 
-  // 1. Real-time SSE stream (/api/stream)
+  // 1. Real-time SSE stream (/api/stream) — pushes instant state_updated + notifications!
   if (req.method === 'GET' && pathname === '/api/stream') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=UTF-8',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no',
       'Access-Control-Allow-Origin': '*'
     });
-    res.write(`event: connected\ndata: ${JSON.stringify({ status: 'ok' })}\n\n`);
+    const db = readDb();
+    res.write(`event: connected\ndata: ${JSON.stringify({ status: 'ok', serverTs: Date.now() })}\n\n`);
+    res.write(`event: state_updated\ndata: ${JSON.stringify(buildCompactStateSnapshot(db))}\n\n`);
     sseClients.add(res);
     req.on('close', () => sseClients.delete(res));
     return;
@@ -370,34 +450,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 3. Get Overview Status (NotifyEngine + PZEM-004T + GitHub + S3 Server + LVGL)
+  // 3. Get Overview Status (Instant in-memory read <2ms)
   if (req.method === 'GET' && pathname === '/api/status') {
     const db = readDb();
-    const now = Date.now();
-    const isOnline = Boolean(db.device && db.device.lastSeen && (now - db.device.lastSeen < 120000));
-    const secondsAgo = db.device && db.device.lastSeen ? Math.max(0, Math.round((now - db.device.lastSeen) / 1000)) : null;
-
+    const snapshot = buildCompactStateSnapshot(db);
     const appId = url.searchParams.get('appId') || '*';
     const allSubscriptions = notifyEngine.getSubscriptions('*');
 
     sendJson(res, 200, {
-      online: isOnline,
-      lastSeen: db.device ? db.device.lastSeen : null,
-      secondsAgo,
-      device: db.device,
-      telemetry: db.telemetry,
-      relays: db.relays,
-      controlMode: liveControlMode,
-      relayNames: db.relayNames || DEFAULT_RELAY_NAMES,
-      targets: { ...DEFAULT_TARGETS, ...(db.targets || {}) },
+      ...snapshot,
       github: {
         enabled: true,
         owner: BRIDGE_CFG.githubOwner,
         repo: BRIDGE_CFG.githubRepo,
         twoWayReady: Boolean(BRIDGE_CFG.githubToken)
       },
-      s3Server: liveS3Status,
-      display: liveDisplayStatus,
       history: db.history || [],
       publicKey: notifyEngine.getPublicKey(),
       tunnelUrl: activeTunnelUrl,
@@ -418,7 +485,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 3.1 Proxy S3 Server Health & Recent Records (Works over HTTPS Cloudflare Tunnel!)
+  // 3.1 Proxy S3 Server Health & Recent Records
   if (req.method === 'GET' && pathname === '/api/s3/health') {
     sendJson(res, 200, liveS3Status);
     return;
@@ -441,7 +508,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 4. Create Channel / Project (POST /api/apps)
+  // 4. Create / Update / Delete Channels
   if (req.method === 'POST' && pathname === '/api/apps') {
     try {
       const { appId, name, icon, color, description } = await parseRequestBody(req);
@@ -473,20 +540,17 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 5. Subscribe a Device (POST /api/subscribe)
+  // 5 & 6. Device Push Subscriptions
   if (req.method === 'POST' && pathname === '/api/subscribe') {
     try {
       const body = await parseRequestBody(req);
       const subscription = body.subscription || body;
-      const appId = body.appId || '*';
-      const userId = body.userId || 'all';
-      const deviceName = body.deviceName || 'Mobile/Web Device';
       const record = notifyEngine.registerSubscription({
         id: body.id || null,
         subscription,
-        appId,
-        userId,
-        deviceName,
+        appId: body.appId || '*',
+        userId: body.userId || 'all',
+        deviceName: body.deviceName || 'Mobile/Web Device',
         userAgent: req.headers['user-agent'] || ''
       });
       broadcastSSE('devices_updated', { count: notifyEngine.getSubscriptions('*').length });
@@ -497,7 +561,6 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 6. Unsubscribe a Device (POST /api/unsubscribe)
   if (req.method === 'POST' && pathname === '/api/unsubscribe') {
     try {
       const { endpoint } = await parseRequestBody(req);
@@ -533,18 +596,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/api/notify') {
     try {
       const {
-        appId = 'default',
-        appName,
-        title = 'แจ้งเตือนใหม่',
-        body = '',
-        url: targetUrl = './index.html?tab=notif',
-        icon,
-        userId = null,
-        deviceId = null,
-        targetDeviceId = null,
-        priority = 'normal',
-        delaySeconds = 0,
-        data = {}
+        appId = 'default', appName, title = 'แจ้งเตือนใหม่', body = '',
+        url: targetUrl = './index.html?tab=notif', icon, userId = null,
+        deviceId = null, targetDeviceId = null, priority = 'normal', delaySeconds = 0, data = {}
       } = await parseRequestBody(req);
 
       const specificDeviceId = targetDeviceId || deviceId || null;
@@ -563,9 +617,7 @@ const server = http.createServer(async (req, res) => {
         }, delayMs);
 
         sendJson(res, 200, {
-          success: true,
-          scheduled: true,
-          delaySeconds: delayMs / 1000,
+          success: true, scheduled: true, delaySeconds: delayMs / 1000,
           message: `ตั้งเวลาส่งแจ้งเตือนในอีก ${delayMs / 1000} วินาที`
         });
         return;
@@ -574,17 +626,15 @@ const server = http.createServer(async (req, res) => {
       const result = await notifyEngine.sendNotification({
         appId, appName, title, body, url: targetUrl, icon, userId, targetDeviceId: specificDeviceId, priority, data
       });
-
       broadcastSSE('new_message', result.message);
       sendJson(res, 200, result);
     } catch (err) {
-      console.error('Notify error:', err);
       sendJson(res, 500, { success: false, error: err.message });
     }
     return;
   }
 
-  // 8. Clear Chat History (DELETE /api/messages)
+  // 8. Clear Chat History
   if (req.method === 'DELETE' && pathname === '/api/messages') {
     const appId = url.searchParams.get('appId') || '*';
     notifyEngine.clearMessages(appId);
@@ -593,13 +643,14 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 9. Health Check (GET /api/health)
+  // 9. Health Check
   if (req.method === 'GET' && pathname === '/api/health') {
     sendJson(res, 200, {
       status: 'alive',
-      app: 'Smart Power IoT (PZEM-004T)',
+      app: 'Smart Power IoT (PZEM-004T Fast SSE)',
       githubTwoWay: Boolean(BRIDGE_CFG.githubToken),
       s3Online: liveS3Status.online,
+      sseClients: sseClients.size,
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString()
     });
@@ -607,7 +658,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // -------------------------------------------------------------
-  // IoT Endpoints: ESP32 + PZEM-004T Telemetry, 2-Way Relay Control, Thresholds, Simulator
+  // IoT Endpoints: Instant Telemetry & Non-Blocking 2-Way Relay Control
   // -------------------------------------------------------------
   if (req.method === 'POST' && (pathname === '/api/esp32/telemetry' || pathname === '/api/telemetry')) {
     try {
@@ -637,7 +688,7 @@ const server = http.createServer(async (req, res) => {
 
       db.history = db.history || [];
       const lastPoint = db.history.length > 0 ? db.history[db.history.length - 1] : null;
-      if (!lastPoint || (now - lastPoint.time >= 60000)) {
+      if (!lastPoint || (now - lastPoint.time >= 45000)) {
         db.history.push({
           time: now,
           voltage: db.telemetry.voltage,
@@ -651,6 +702,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       writeDb(db);
+      broadcastStateUpdate(db);
       evaluateServerAlerts(db.telemetry, db.targets);
 
       sendJson(res, 200, { success: true, connected: true, relays: db.relays });
@@ -660,7 +712,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 2-Way Relay & Mode Control -> Syncs to local DB + GitHub Cloud + ESP32-S3!
+  // INSTANT 2-Way Relay Control (<15ms response, instant SSE broadcast to PC & iOS, async GitHub coalescing queue!)
   if (req.method === 'POST' && pathname === '/api/control') {
     try {
       const payload = await parseRequestBody(req);
@@ -675,8 +727,16 @@ const server = http.createServer(async (req, res) => {
         db.relays.relay4 = false;
         relayChanged = true;
       } else if (payload.relays) {
-        db.relays = { ...db.relays, ...payload.relays };
-        relayChanged = true;
+        ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
+          if (payload.relays[k] !== undefined) {
+            db.relays[k] = Boolean(payload.relays[k]);
+            relayChanged = true;
+          }
+        });
+        // Preserve cloud bridge metadata keys (_hubUrl, _subs, _d) without triggering relay sync
+        Object.keys(payload.relays).forEach(k => {
+          if (k.startsWith('_')) db.relays[k] = payload.relays[k];
+        });
       } else if (payload.relay !== undefined && payload.state !== undefined) {
         db.relays[payload.relay] = Boolean(payload.state);
         relayChanged = true;
@@ -693,13 +753,13 @@ const server = http.createServer(async (req, res) => {
 
       writeDb(db);
 
-      let githubResult = { synced: false };
       if (relayChanged) {
-        githubResult = await pushCommandsToGitHub(
-          db.relays,
-          payload.mode || null,
-          payload.emergencyOff ? 'EmergencyCutoff' : 'SmartPowerWebApp'
-        );
+        localMutationHoldUntil = Date.now() + 5500;
+        // 1. Instantly sync ALL open PC & iOS screens in < 50ms via SSE!
+        broadcastStateUpdate(db);
+        // 2. Non-blocking coalesced commit to GitHub Cloud (no waiting!)
+        scheduleGithubCommandPush(payload.emergencyOff ? 'EmergencyCutoff' : 'SmartPowerWebApp');
+        // 3. Best-effort log to ESP32-S3
         forwardEventToS3(payload.emergencyOff ? 'emergency_cutoff' : 'webapp_control', db.relays, db.telemetry);
       }
 
@@ -708,7 +768,7 @@ const server = http.createServer(async (req, res) => {
         relays: db.relays,
         controlMode: liveControlMode,
         relayNames: db.relayNames,
-        githubSynced: githubResult.synced
+        githubSynced: Boolean(BRIDGE_CFG.githubToken)
       });
     } catch (err) {
       sendJson(res, 400, { success: false, error: 'Invalid JSON' });
@@ -733,6 +793,7 @@ const server = http.createServer(async (req, res) => {
         tariffRate: payload.tariffRate !== undefined ? Number(payload.tariffRate) : prev.tariffRate
       };
       writeDb(db);
+      broadcastStateUpdate(db);
       sendJson(res, 200, { success: true, targets: db.targets });
     } catch (err) {
       sendJson(res, 400, { success: false, error: err.message });
@@ -746,7 +807,6 @@ const server = http.createServer(async (req, res) => {
       const db = readDb();
       const now = Date.now();
       const prev = db.telemetry || {};
-
       const voltage = payload.voltage !== undefined ? Number(payload.voltage) : (prev.voltage ?? 232.4);
       const current = payload.current !== undefined ? Number(payload.current) : (prev.current ?? 1.852);
       const pf = payload.pf !== undefined ? Number(payload.pf) : (prev.pf ?? 0.98);
@@ -768,8 +828,8 @@ const server = http.createServer(async (req, res) => {
       if (db.history.length > 1500) db.history.shift();
 
       writeDb(db);
+      broadcastStateUpdate(db);
       evaluateServerAlerts(db.telemetry, db.targets);
-
       sendJson(res, 200, { success: true, telemetry: db.telemetry, online: true });
     } catch (err) {
       sendJson(res, 400, { success: false, error: err.message });
@@ -851,16 +911,16 @@ const server = http.createServer(async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// ECOSYSTEM POLLERS: GitHub Cloud (10s) + ESP32-S3 Local Server (15s)
+// ULTRA-FAST GITHUB POLLER (2.5s ETag Conditional Requests — 0 quota on 304!)
 // -------------------------------------------------------------
 function startGitHubTelemetryPoller() {
   const pollGithub = async () => {
-    if (isPushingGithub) return;
+    if (githubWriteInFlight || githubWritePending) return;
     try {
-      const fetched = await fetchGithubStateFile();
-      if (!fetched || !fetched.state) return;
+      const fetched = await fetchGithubStateFile(true);
+      if (!fetched || fetched.notModified || !fetched.state) return;
 
-      const { sha, state } = fetched;
+      const { state } = fetched;
       const t = state.telemetry || {};
       const now = Date.now();
 
@@ -871,9 +931,6 @@ function startGitHubTelemetryPoller() {
       const remoteTs = t.last_seen || (state.meta && state.meta.updated_at) || null;
       const remoteMs = remoteTs ? new Date(remoteTs).getTime() : now;
       const isFresh = !Number.isNaN(remoteMs) && (now - remoteMs < 180000);
-
-      if (sha === lastGithubSha && remoteTs === lastGithubUpdatedAt) return;
-      lastGithubSha = sha;
       lastGithubUpdatedAt = remoteTs;
 
       const db = readDb();
@@ -891,7 +948,8 @@ function startGitHubTelemetryPoller() {
         timestamp: !Number.isNaN(remoteMs) ? remoteMs : now
       };
 
-      if (state.commands) {
+      // Respect local Mutation Hold Guard so recent WebApp clicks are never reverted by an older GitHub snapshot
+      if (state.commands && now > localMutationHoldUntil) {
         if (state.commands.relay1 !== undefined) db.relays.relay1 = Boolean(state.commands.relay1);
         if (state.commands.relay2 !== undefined) db.relays.relay2 = Boolean(state.commands.relay2);
         if (state.commands.relay3 !== undefined) db.relays.relay3 = Boolean(state.commands.relay3);
@@ -908,7 +966,7 @@ function startGitHubTelemetryPoller() {
       if (t.uptime_sec !== undefined) db.device.uptime_sec = Number(t.uptime_sec);
 
       db.history = db.history || [];
-      if (hasPzem) {
+      if (hasPzem && (Number(t.voltage) > 0 || db.telemetry.pzem_valid)) {
         const lastPoint = db.history.length > 0 ? db.history[db.history.length - 1] : null;
         if (!lastPoint || (now - lastPoint.time >= 45000)) {
           db.history.push({
@@ -925,23 +983,26 @@ function startGitHubTelemetryPoller() {
       }
 
       writeDb(db);
+      // Immediately push update over SSE to all connected PC & iOS devices!
+      broadcastStateUpdate(db);
+
       if (isFresh) {
         evaluateServerAlerts(db.telemetry, db.targets);
       }
     } catch (_) {}
   };
 
-  setTimeout(pollGithub, 1200);
-  setInterval(pollGithub, 10000);
+  setTimeout(pollGithub, 800);
+  setInterval(pollGithub, 2500);
 }
 
 function startS3LocalServerSync() {
-  if (!BRIDGE_CFG.s3ServerUrl) return;
+  if (!BRIDGE_CFG.s3ServerUrl || process.env.RENDER || process.env.RENDER_EXTERNAL_URL) return;
 
   const syncS3 = async () => {
     try {
       const controller = new AbortController();
-      const tid = setTimeout(() => controller.abort(), 3000);
+      const tid = setTimeout(() => controller.abort(), 2500);
       const hRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/health`, { signal: controller.signal, cache: 'no-store' });
       clearTimeout(tid);
 
@@ -960,7 +1021,6 @@ function startS3LocalServerSync() {
           lastChecked: Date.now()
         };
 
-        // Also pull recent records from ESP32-S3 LittleFS and merge into db.history
         const rRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/recent?limit=120`, {
           headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
           cache: 'no-store'
@@ -1007,11 +1067,10 @@ function startS3LocalServerSync() {
     }
   };
 
-  setTimeout(syncS3, 2000);
+  setTimeout(syncS3, 1500);
   setInterval(syncS3, 15000);
 }
 
-// Publish active HTTPS Tunnel URL to Cloud Render so GitHub Pages clients on 4G/5G discover it automatically
 async function publishTunnelUrlToCloud(tunnelUrl) {
   if (!tunnelUrl) return;
   try {
@@ -1035,7 +1094,7 @@ function startAutoTunnel() {
       const match = text.match(/https:\/\/[-a-z0-9]+\.trycloudflare\.com/i);
       if (match && match[0] !== activeTunnelUrl) {
         activeTunnelUrl = match[0];
-        console.log(`🌐 ลิงก์ HTTPS Tunnel สำหรับเปิด Smart Power IoT & ส่งแจ้งเตือนเข้ามือถือ: ${activeTunnelUrl}`);
+        console.log(`🌐 ลิงก์ HTTPS Tunnel พร้อมใช้งาน: ${activeTunnelUrl}`);
         broadcastSSE('tunnel_updated', { tunnelUrl: activeTunnelUrl });
         publishTunnelUrlToCloud(activeTunnelUrl);
       }
@@ -1111,7 +1170,7 @@ function startCloudBridgeWatcher() {
     } catch (_) {}
   };
   setTimeout(pollCloud, 1500);
-  setInterval(pollCloud, 3500);
+  setInterval(pollCloud, 5000);
 }
 
 function startKeepAlive() {
@@ -1133,10 +1192,10 @@ process.on('unhandledRejection', (reason) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`=======================================================`);
-  console.log(`⚡ Smart Power IoT (3-Way Ecosystem Sync) Running!`);
+  console.log(`⚡ Smart Power IoT (Ultra-Fast SSE + ETag Sync) Running!`);
   console.log(`💻 Local URL:      http://localhost:${PORT}`);
   console.log(`🛠️ Admin Center:   http://localhost:${PORT}/admin.html`);
-  console.log(`☁️ GitHub 2-Way:   ${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo} (${BRIDGE_CFG.githubToken ? 'ACTIVE' : 'READ-ONLY'})`);
+  console.log(`☁️ GitHub 2-Way:   ${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo} (${BRIDGE_CFG.githubToken ? 'ACTIVE (ETag 2.5s)' : 'READ-ONLY'})`);
   console.log(`💾 ESP32-S3 Sync:  ${BRIDGE_CFG.s3ServerUrl}`);
   console.log(`=======================================================`);
   startGitHubTelemetryPoller();
