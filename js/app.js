@@ -117,8 +117,9 @@ async function updateGithubTokenStatusUI(verifyLive = false) {
   const diagGh = document.getElementById('diagGithub');
   const token = getSavedGithubToken();
   if (!token) {
-    if (el) el.textContent = '⚪ ยังไม่ได้ใส่ Token (แตะเพื่อตั้งค่า)';
-    if (diagGh) diagGh.textContent = '⚪ ยังไม่ใส่ Token';
+    const renderReady = Boolean(window.latestEsp32Data && window.latestEsp32Data.github && window.latestEsp32Data.github.twoWayReady);
+    if (el) el.textContent = renderReady ? '🟢 สั่งงานผ่าน Render Cloud 24 ชม. (พร้อมใช้แล้ว)' : '⚪ ยังไม่ได้ใส่ Token สำรอง (แตะเพื่อตั้งค่า)';
+    if (diagGh) diagGh.textContent = renderReady ? '🟢 ผ่าน Render 24 ชม.' : '⚪ ยังไม่ใส่ Token';
     return;
   }
   if (!verifyLive && el) {
@@ -664,20 +665,19 @@ window.setControlMode = async function(mode, save = true) {
   }
   if (save) {
     let githubSynced = false;
-    const hasLiveHub = activeApiOrigin !== null && activeApiOrigin !== CLOUD_API_ORIGIN;
-    if (hasLiveHub) {
-      try {
-        const res = await fetch(`${activeApiOrigin}/api/control`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode })
-        });
-        if (res.ok) {
-          const j = await res.json();
-          githubSynced = Boolean(j && j.githubSynced);
-        }
-      } catch (_) {}
-    }
+    const targetHub = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    try {
+      const res = await fetch(`${targetHub}/api/control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode })
+      });
+      if (res.ok) {
+        const j = await res.json();
+        githubSynced = Boolean(j && j.githubSynced);
+        if (githubSynced) showPowerToast(`⚡ เปลี่ยนโหมดเป็น ${mode.toUpperCase()} สำเร็จ!`, 'success');
+      }
+    } catch (_) {}
     if (!githubSynced) {
       const ghRes = await pushDirectGithubCommand(null, mode, 'SmartPowerPWA');
       if (ghRes && ghRes.ok) {
@@ -704,35 +704,35 @@ window.toggleDevice = async function(name, state) {
     window.IoTFirebase.setRelay(name, state);
   }
 
-  // 2. Fast-path: If Hub (Local/Live Tunnel) is active, send to Hub (handles SSE + GitHub 2-way in <25ms)
+  // 2. Tier-1 Fast Path: Send to active Cloud/Local Hub (Render 24/7 with GITHUB_TOKEN or Local SSE Tunnel)
   let githubSynced = false;
-  const hasLiveHub = activeApiOrigin !== null && activeApiOrigin !== CLOUD_API_ORIGIN;
-  if (hasLiveHub) {
-    try {
-      const controller = new AbortController();
-      const tid = setTimeout(() => controller.abort(), 1800);
-      const res = await fetch(`${activeApiOrigin}/api/control`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ relay: name, state: Boolean(state) })
-      });
-      clearTimeout(tid);
-      if (res.ok) {
-        const json = await res.json();
-        githubSynced = Boolean(json && json.githubSynced);
-        if (githubSynced) {
-          showPowerToast(`⚡ สั่ง ${name.toUpperCase()} ${state ? 'เปิด' : 'ปิด'} สำเร็จ!`, 'success');
-        }
+  const targetHub = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(`${targetHub}/api/control`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relay: name, state: Boolean(state) })
+    });
+    clearTimeout(tid);
+    if (res.ok) {
+      const json = await res.json();
+      githubSynced = Boolean(json && json.githubSynced);
+      if (githubSynced) {
+        showPowerToast(`⚡ สั่ง ${name.toUpperCase()} ${state ? 'เปิด' : 'ปิด'} สำเร็จ!`, 'success');
       }
-    } catch (err) {
-      console.warn('[Power Control] Live Hub unreachable, switching to Direct GitHub:', err.message);
+    }
+  } catch (err) {
+    console.warn('[Power Control] Hub unreachable, falling back to Direct GitHub:', err.message);
+    if (targetHub !== '' && targetHub !== CLOUD_API_ORIGIN) {
       saveCachedHubUrl('');
       activeApiOrigin = null;
     }
   }
 
-  // 3. Direct GitHub Cloud 24/7 (works on iPhone even when PC is asleep/off!)
+  // 3. Tier-2 Fallback: Direct GitHub Cloud API (backup if Render is cold-starting)
   if (!githubSynced) {
     showPowerToast(`⏳ กำลังส่งคำสั่ง ${name.toUpperCase()} ขึ้น GitHub Cloud...`, 'info');
     const ghRes = await pushDirectGithubCommand(devices, null, 'SmartPowerPWA');
