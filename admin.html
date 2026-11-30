@@ -690,6 +690,27 @@
         </div>
 
         <div class="admin-grid-2">
+          <!-- One-Tap Mobile Pairing Card -->
+          <div class="admin-card">
+            <div class="admin-card-header">
+              <div class="admin-card-title">
+                <span>🔗 จับคู่มือถือ 1 คลิก (One-Tap GitHub Pairing)</span>
+              </div>
+              <span class="admin-status-pill online">แนะนำ</span>
+            </div>
+            <p style="font-size: 0.82rem; color: var(--admin-text-muted); margin-bottom: 12px;">
+              วาง GitHub Token ของคุณแล้วกดสร้างลิงก์ เพื่อส่งเข้า LINE / AirDrop เปิดบน iPhone ครั้งเดียว จับคู่เสร็จทันทีไม่พิมพ์ตกหล่น
+            </p>
+            <div class="admin-input-group">
+              <label class="admin-input-label">GitHub Personal Access Token:</label>
+              <input type="password" id="adminPairTokenInput" class="admin-input" placeholder="github_pat_... หรือ ghp_...">
+            </div>
+            <button type="button" class="admin-btn primary" style="width:100%;margin-bottom:10px;" onclick="generateMobilePairingLink()">
+              🔗 สร้างและคัดลอกลิงก์จับคู่มือถือ
+            </button>
+            <input type="text" id="adminPairLinkOutput" class="admin-input" readonly placeholder="ลิงก์จับคู่จะแสดงที่นี่..." style="font-size:0.78rem;opacity:0.85;">
+          </div>
+
           <!-- Firebase Cloud Database Card -->
           <div class="admin-card">
             <div class="admin-card-header">
@@ -828,9 +849,9 @@
     </main>
   </div>
 
-  <script src="sdk/notify-model.js?v=5.7"></script>
-  <script src="js/storage.js?v=5.7"></script>
-  <script src="js/admin.js?v=5.7"></script>
+  <script src="sdk/notify-model.js?v=6.0"></script>
+  <script src="js/storage.js?v=6.0"></script>
+  <script src="js/admin.js?v=6.0"></script>
 </body>
 
 </html>

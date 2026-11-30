@@ -827,8 +827,29 @@
   };
 
   // ============================================================
-  // 9. Cloud Infrastructure
+  // 9. Cloud Infrastructure & One-Tap Pairing
   // ============================================================
+  window.generateMobilePairingLink = async function () {
+    const input = document.getElementById('adminPairTokenInput');
+    const out = document.getElementById('adminPairLinkOutput');
+    const raw = (input ? input.value : '').trim();
+    const match = raw.match(/(github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+)/);
+    const clean = match ? match[1] : raw.replace(/^["'`\s]+|["'`\s]+$/g, '');
+    if (!clean) {
+      alert('กรุณาวาง GitHub Token ก่อนสร้างลิงก์จับคู่ครับ');
+      return;
+    }
+    const encoded = btoa(clean).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const pairUrl = `https://smart-iot-th.github.io/WebApp-IOT.AR/?pair=${encoded}`;
+    if (out) out.value = pairUrl;
+    try {
+      await navigator.clipboard.writeText(pairUrl);
+      alert('✅ สร้างและคัดลอกลิงก์จับคู่มือถือแล้ว!\nส่งเข้า LINE/AirDrop แล้วแตะเปิดบน iPhone ได้เลยครับ');
+    } catch (_) {
+      alert('✅ สร้างลิงก์จับคู่แล้ว สามารถคัดลอกได้จากช่องด้านล่างครับ');
+    }
+  };
+
   window.saveAdminFirebaseUrl = function () {
     const input = document.getElementById('adminFirebaseUrlInput');
     const val = (input ? input.value : '').trim();

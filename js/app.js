@@ -61,18 +61,71 @@ function showPowerToast(msg, type = 'info') {
   window.__powerToastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2800);
 }
 
-async function updateGithubTokenStatusUI(verifyLive = false) {
-  const el = document.getElementById('githubTokenStatus');
-  if (!el) return;
-  const token = getSavedGithubToken();
-  if (!token) {
-    el.textContent = '⚪ ยังไม่ได้ใส่ Token (แตะเพื่อตั้งค่า)';
+function processOneTapPairingFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const pairParam = params.get('pair');
+    if (!pairParam) return;
+    let decoded = '';
+    try {
+      decoded = atob(pairParam.replace(/-/g, '+').replace(/_/g, '/'));
+    } catch (_) {
+      decoded = pairParam;
+    }
+    const clean = sanitizeGithubToken(decoded);
+    // ลบ ?pair=... ออกจากแถบ URL ทันทีเพื่อความปลอดภัย
+    window.history.replaceState({}, document.title, window.location.pathname);
+    if (clean) {
+      localStorage.setItem(STORAGE_GH_TOKEN_KEY, clean);
+      setTimeout(async () => {
+        await updateGithubTokenStatusUI(true);
+        const st = document.getElementById('githubTokenStatus')?.textContent || '';
+        if (st.includes('🟢')) {
+          showPowerToast('✅ จับคู่ GitHub Cloud สำเร็จ! พร้อมสั่งรีเลย์ 24 ชม.', 'success');
+        } else {
+          showPowerToast('⚠️ ลิงก์จับคู่ Token ใช้ไม่ได้ กรุณาตรวจสอบอีกครั้ง', 'error');
+        }
+      }, 400);
+    }
+  } catch (_) {}
+}
+
+window.toggleGithubTokenVisibility = function() {
+  const input = document.getElementById('githubTokenInput');
+  const btn = document.getElementById('btnToggleTokenEye');
+  if (!input) return;
+  const isPass = input.type === 'password';
+  input.type = isPass ? 'text' : 'password';
+  if (btn) btn.textContent = isPass ? '🙈' : '👁️';
+};
+
+window.updateTokenInputMeta = function() {
+  const input = document.getElementById('githubTokenInput');
+  const hint = document.getElementById('tokenInputMetaHint');
+  if (!input || !hint) return;
+  const clean = sanitizeGithubToken(input.value);
+  if (!clean) {
+    hint.textContent = 'ความยาว: 0 ตัวอักษร';
     return;
   }
-  if (!verifyLive) {
+  const preview = clean.length > 14 ? `${clean.slice(0, 10)}...${clean.slice(-4)}` : clean;
+  hint.textContent = `ตรวจพบ Token: ${preview} (${clean.length} ตัวอักษร)`;
+};
+
+async function updateGithubTokenStatusUI(verifyLive = false) {
+  const el = document.getElementById('githubTokenStatus');
+  const diagGh = document.getElementById('diagGithub');
+  const token = getSavedGithubToken();
+  if (!token) {
+    if (el) el.textContent = '⚪ ยังไม่ได้ใส่ Token (แตะเพื่อตั้งค่า)';
+    if (diagGh) diagGh.textContent = '⚪ ยังไม่ใส่ Token';
+    return;
+  }
+  if (!verifyLive && el) {
     el.textContent = '🟡 กำลังตรวจสอบการเชื่อมต่อ GitHub Cloud...';
   }
   try {
+    const t0 = performance.now();
     const res = await fetch(`${GITHUB_API_STATE_URL}?ref=main&t=${Date.now()}`, {
       headers: {
         'Accept': 'application/vnd.github+json',
@@ -80,23 +133,147 @@ async function updateGithubTokenStatusUI(verifyLive = false) {
       },
       cache: 'no-store'
     });
+    const ms = Math.round(performance.now() - t0);
     if (res.ok) {
-      el.textContent = '🟢 เชื่อมต่อ GitHub Cloud สำเร็จ (พร้อมสั่งรีเลย์ 24 ชม.)';
+      const expHeader = res.headers.get('github-authentication-token-expiration');
+      let expLabel = 'ไม่มีวันหมดอายุ';
+      let isExpiringSoon = false;
+      if (expHeader) {
+        const expDate = new Date(expHeader);
+        if (!Number.isNaN(expDate.getTime())) {
+          const daysLeft = Math.ceil((expDate.getTime() - Date.now()) / (24 * 3600 * 1000));
+          const thDate = expDate.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+          expLabel = daysLeft <= 14 ? `⚠️ หมดอายุ ${thDate} (เหลือ ${daysLeft} วัน)` : `หมดอายุ ${thDate}`;
+          isExpiringSoon = daysLeft <= 14;
+        }
+      }
+      if (el) el.textContent = `${isExpiringSoon ? '🟠' : '🟢'} เชื่อมต่อสำเร็จ (${expLabel})`;
+      if (diagGh) diagGh.textContent = `🟢 ปกติ (${ms}ms)`;
     } else if (res.status === 401) {
-      el.textContent = '🔴 Token ไม่ถูกต้องหรือหมดอายุ (401) — แตะเพื่อใส่ใหม่';
+      if (el) el.textContent = '🔴 Token ไม่ถูกต้องหรือหมดอายุ (401) — แตะเพื่อใส่ใหม่';
+      if (diagGh) diagGh.textContent = '🔴 Token ผิด (401)';
     } else {
-      el.textContent = `🟠 GitHub ตอบกลับ HTTP ${res.status} — แตะเพื่อตรวจสอบ`;
+      if (el) el.textContent = `🟠 GitHub ตอบกลับ HTTP ${res.status} — แตะเพื่อตรวจสอบ`;
+      if (diagGh) diagGh.textContent = `🟠 HTTP ${res.status}`;
     }
   } catch (_) {
-    el.textContent = '🟡 บันทึก Token แล้ว (รอสัญญาณอินเทอร์เน็ต)';
+    if (el) el.textContent = '🟡 บันทึก Token แล้ว (รอสัญญาณอินเทอร์เน็ต)';
+    if (diagGh) diagGh.textContent = '🟡 รออินเทอร์เน็ต';
   }
 }
 
 window.openGithubTokenModal = function() {
   const modal = document.getElementById('githubTokenModal');
   const input = document.getElementById('githubTokenInput');
-  if (input) input.value = getSavedGithubToken();
+  if (input) {
+    input.value = getSavedGithubToken();
+    input.type = 'password';
+  }
+  const eyeBtn = document.getElementById('btnToggleTokenEye');
+  if (eyeBtn) eyeBtn.textContent = '👁️';
+  updateTokenInputMeta();
   if (modal) modal.style.display = 'flex';
+};
+
+window.openS3ServerModal = async function() {
+  const modal = document.getElementById('s3ServerModal');
+  const box = document.getElementById('s3ModalStatusBox');
+  if (modal) modal.style.display = 'flex';
+  if (box) box.innerHTML = '⏳ กำลังตรวจสอบการเชื่อมต่อกับ ESP32-S3 (<code>192.168.1.200</code>)...';
+
+  const latest = window.latestEsp32Data;
+  if (latest && latest.s3Server && latest.s3Server.online) {
+    const s = latest.s3Server;
+    const kbUsed = s.flash_used ? (s.flash_used / 1024).toFixed(1) : '--';
+    box.innerHTML = `
+      <div style="color:#10b981;font-weight:700;margin-bottom:6px;">🟢 ESP32-S3 ออนไลน์ (ผ่าน Hub Proxy)</div>
+      <div>• IP: <b>${s.ip || '192.168.1.200'}</b> | Wi-Fi: <b>${s.rssi ?? '--'} dBm</b></div>
+      <div>• บันทึกข้อมูลแล้ว: <b>${s.written || 0}</b> รายการ | Flash ใช้ไป: <b>${kbUsed} KB</b></div>
+      <div style="color:var(--text-muted);font-size:0.78rem;margin-top:6px;">หมายเหตุ: การเปิดหน้าเว็บตรง <code>http://192.168.1.200/</code> ต้องต่อ Wi-Fi วงเดียวกับบอร์ด</div>
+    `;
+    return;
+  }
+
+  // Direct 1.8s LAN ping test (no-cors opaque check)
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 1800);
+    await fetch('http://192.168.1.200/api/v1/health', { mode: 'no-cors', cache: 'no-store', signal: controller.signal });
+    clearTimeout(tid);
+    box.innerHTML = `
+      <div style="color:#10b981;font-weight:700;margin-bottom:6px;">🟢 อยู่ในวง Wi-Fi เดียวกับ ESP32-S3!</div>
+      <div>สามารถกดปุ่ม <b>"เปิดใน Safari"</b> เพื่อเข้าหน้าจัดการ <code>http://192.168.1.200/</code> ได้ทันทีครับ</div>
+    `;
+  } catch (_) {
+    box.innerHTML = `
+      <div style="color:#f59e0b;font-weight:700;margin-bottom:6px;">📡 ขณะนี้อยู่นอกวง LAN (หรือใช้ 4G/5G)</div>
+      <div>ไม่สามารถเปิด IP ภายใน <code>192.168.1.200</code> โดยตรงจากนอกบ้านได้ แต่บอร์ด S3 ที่บ้านยังเก็บประวัติจาก GitHub อัตโนมัติ 24 ชม. ครับ</div>
+    `;
+  }
+};
+
+window.copyS3Url = async function() {
+  try {
+    await navigator.clipboard.writeText('http://192.168.1.200/');
+    showPowerToast('📋 คัดลอก http://192.168.1.200/ แล้ว', 'success');
+  } catch (_) {
+    prompt('คัดลอกลิงก์ด้านล่างเพื่อเปิดใน Safari:', 'http://192.168.1.200/');
+  }
+};
+
+window.runSystemDiagnostics = async function() {
+  const elEsp = document.getElementById('diagEsp32');
+  const elGh = document.getElementById('diagGithub');
+  const elHub = document.getElementById('diagHub');
+  const elS3 = document.getElementById('diagS3');
+
+  if (elEsp) elEsp.textContent = '⏳ เช็ค...';
+  if (elGh) elGh.textContent = '⏳ เช็ค...';
+  if (elHub) elHub.textContent = '⏳ เช็ค...';
+  if (elS3) elS3.textContent = '⏳ เช็ค...';
+
+  // 1. ESP32 Board status from latest telemetry
+  const d = window.latestEsp32Data;
+  if (elEsp) {
+    if (d && d.online) {
+      elEsp.textContent = `🟢 ออนไลน์ (${d.secondsAgo ?? 0}s)`;
+    } else {
+      elEsp.textContent = '🔴 ออฟไลน์';
+    }
+  }
+
+  // 2. GitHub Cloud API + Token Check
+  updateGithubTokenStatusUI(true);
+
+  // 3. Cloud Push Hub (Tunnel or Render)
+  try {
+    const t0 = performance.now();
+    const hubTarget = (activeApiOrigin && activeApiOrigin !== '') ? activeApiOrigin : CLOUD_API_ORIGIN;
+    const res = await fetch(`${hubTarget}/api/status`, { cache: 'no-store' });
+    const ms = Math.round(performance.now() - t0);
+    if (elHub) {
+      elHub.textContent = res.ok
+        ? (sseConnected ? `🟢 SSE สด (${ms}ms)` : `🟢 ออนไลน์ (${ms}ms)`)
+        : `🟠 HTTP ${res.status}`;
+    }
+  } catch (_) {
+    if (elHub) elHub.textContent = '🔴 ติดต่อไม่ได้';
+  }
+
+  // 4. ESP32-S3 Server (via Proxy or 1.5s LAN check)
+  if (d && d.s3Server && d.s3Server.online) {
+    if (elS3) elS3.textContent = `🟢 ออนไลน์ (${d.s3Server.written || 0} log)`;
+  } else {
+    try {
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 1500);
+      await fetch('http://192.168.1.200/api/v1/health', { mode: 'no-cors', cache: 'no-store', signal: controller.signal });
+      clearTimeout(tid);
+      if (elS3) elS3.textContent = '🟢 เจอในวง LAN';
+    } catch (_) {
+      if (elS3) elS3.textContent = '⚪ นอกวง LAN';
+    }
+  }
 };
 
 window.handleSaveGithubToken = async function() {
@@ -249,13 +426,14 @@ function saveCachedHubUrl(url) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  processOneTapPairingFromUrl();
   initTheme();
   initAuth();
   initSplashScreen();
   initNavigation();
   initDeviceStates();
   initThresholdLabels();
-  updateGithubTokenStatusUI();
+  updateGithubTokenStatusUI(true);
   if (window.IoTNotification && window.IoTNotification.init) {
     window.IoTNotification.init();
   }
@@ -1166,6 +1344,7 @@ window.showSettingsView = function(viewName) {
   if (targetView) targetView.classList.add('active');
   else document.getElementById('view-settings-main')?.classList.add('active');
   if (viewName === 'schedule') renderScheduleList();
+  if (viewName === 'profile') runSystemDiagnostics();
 };
 
 // --- SCHEDULE MANAGER (Persisted in localStorage) ---

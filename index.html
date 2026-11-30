@@ -27,9 +27,9 @@
     href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
     rel="stylesheet">
 
-  <link rel="stylesheet" href="css/style.css?v=5.6">
-  <link rel="stylesheet" href="css/components.css?v=5.6">
-  <link rel="stylesheet" href="css/power-ui.css?v=5.6">
+  <link rel="stylesheet" href="css/style.css?v=6.0">
+  <link rel="stylesheet" href="css/components.css?v=6.0">
+  <link rel="stylesheet" href="css/power-ui.css?v=6.0">
 </head>
 
 <body>
@@ -720,13 +720,39 @@
             </div>
           </div>
 
+          <!-- System Health Diagnostics Card (4-Point Live Check) -->
+          <div class="health-diag-card">
+            <div class="health-diag-head">
+              <span class="health-diag-title">🩺 สถานะการเชื่อมต่อระบบ (4 จุด)</span>
+              <button type="button" class="btn-diag-refresh" onclick="runSystemDiagnostics()">🔄 เช็คทั้งหมด</button>
+            </div>
+            <div class="health-diag-grid">
+              <div class="health-diag-item">
+                <div class="health-diag-label">1. บอร์ด ESP32 Relay</div>
+                <div class="health-diag-val" id="diagEsp32">กำลังตรวจสอบ...</div>
+              </div>
+              <div class="health-diag-item">
+                <div class="health-diag-label">2. GitHub Cloud API</div>
+                <div class="health-diag-val" id="diagGithub">กำลังตรวจสอบ...</div>
+              </div>
+              <div class="health-diag-item">
+                <div class="health-diag-label">3. Cloud Push Hub</div>
+                <div class="health-diag-val" id="diagHub">กำลังตรวจสอบ...</div>
+              </div>
+              <div class="health-diag-item">
+                <div class="health-diag-label">4. ESP32-S3 (LAN)</div>
+                <div class="health-diag-val" id="diagS3">กำลังตรวจสอบ...</div>
+              </div>
+            </div>
+          </div>
+
           <div class="settings-card" style="margin-top: 14px;">
-            <a class="settings-row" href="admin.html" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
+            <a class="settings-row" href="./admin.html" style="text-decoration:none;color:inherit;">
               <div class="settings-row-left">
                 <div class="settings-icon-box">🛠️</div>
                 <div>
                   <div class="settings-title">ศูนย์จัดการหลังบ้าน (Admin)</div>
-                  <div class="settings-sub">ส่งแจ้งเตือน, ทดสอบ Simulator, ดูกราฟ</div>
+                  <div class="settings-sub">ส่งแจ้งเตือน, จับคู่มือถือ, Simulator, กราฟ</div>
                 </div>
               </div>
               <span class="settings-arrow">&gt;</span>
@@ -743,16 +769,16 @@
               <span class="settings-arrow">&gt;</span>
             </a>
 
-            <a class="settings-row" href="http://192.168.1.200/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
+            <div class="settings-row" onclick="openS3ServerModal()">
               <div class="settings-row-left">
                 <div class="settings-icon-box">💾</div>
                 <div>
                   <div class="settings-title">ESP32-S3 IoT Data Server (LAN)</div>
-                  <div class="settings-sub">http://192.168.1.200/ (LittleFS History)</div>
+                  <div class="settings-sub" id="s3RowSubtext">192.168.1.200 • แตะเพื่อเช็คสถานะและเปิดหน้าเว็บ</div>
                 </div>
               </div>
               <span class="settings-arrow">&gt;</span>
-            </a>
+            </div>
 
             <div class="settings-row" onclick="openGithubTokenModal()">
               <div class="settings-row-left">
@@ -770,7 +796,7 @@
                 <div class="settings-icon-box">☁️</div>
                 <div>
                   <div class="settings-title">เชื่อมต่อ Firebase Cloud (เสริม)</div>
-                  <div class="settings-sub" id="firebaseConnStatus">⚪ ยังไม่ได้เชื่อมต่อ Firebase</div>
+                  <div class="settings-sub" id="firebaseConnStatus">⚪ ปิดใช้งาน (ใช้ GitHub Cloud หลัก)</div>
                 </div>
               </div>
               <span class="settings-arrow">&gt;</span>
@@ -871,11 +897,31 @@
         <h3>🔑 ตั้งค่า GitHub Token (สั่งงาน 24 ชม.)</h3>
         <button type="button" class="modal-close" onclick="document.getElementById('githubTokenModal').style.display='none'">✕</button>
       </div>
-      <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:10px;">
-        ใส่ GitHub Personal Access Token (เก็บไว้เฉพาะในเครื่องนี้) เพื่อให้กดเปิด-ปิด Relay 1–4 จากมือถือได้ตลอด 24 ชม. แม้ปิดคอมพิวเตอร์แล้ว
+      <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:10px;">
+        วาง GitHub PAT (เช่น <code>github_pat_...</code> หรือ <code>ghp_...</code>) ระบบจะคัดกรองอักขระส่วนเกินและเช็ควันหมดอายุให้อัตโนมัติ
       </p>
-      <input type="password" id="githubTokenInput" class="modal-input" placeholder="github_pat_...">
-      <button type="button" class="btn-save-primary" style="margin-top:12px;" onclick="handleSaveGithubToken()">บันทึก Token</button>
+      <div class="token-input-wrap">
+        <input type="password" id="githubTokenInput" class="modal-input" placeholder="github_pat_... หรือ ghp_..." oninput="updateTokenInputMeta()">
+        <button type="button" class="btn-token-eye" id="btnToggleTokenEye" onclick="toggleGithubTokenVisibility()" title="แสดง/ซ่อน Token">👁️</button>
+      </div>
+      <div class="token-meta-hint" id="tokenInputMetaHint">ความยาว: 0 ตัวอักษร</div>
+      <button type="button" class="btn-save-primary" style="margin-top:12px;" onclick="handleSaveGithubToken()">บันทึกและทดสอบการเชื่อมต่อ</button>
+    </div>
+  </div>
+
+  <div id="s3ServerModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>💾 ESP32-S3 IoT Data Server (LAN)</h3>
+        <button type="button" class="modal-close" onclick="document.getElementById('s3ServerModal').style.display='none'">✕</button>
+      </div>
+      <div id="s3ModalStatusBox" style="background:var(--bg-card-muted);border:1px solid var(--border-card);border-radius:12px;padding:12px;font-size:0.84rem;line-height:1.55;margin-bottom:14px;">
+        กำลังตรวจสอบการเชื่อมต่อกับ 192.168.1.200...
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button type="button" class="btn-back" style="padding:12px;text-align:center;" onclick="copyS3Url()">📋 คัดลอกลิงก์</button>
+        <a href="http://192.168.1.200/" target="_blank" rel="noopener" class="btn-save-primary" style="margin-top:0;padding:12px;text-align:center;text-decoration:none;display:block;">🌐 เปิดใน Safari</a>
+      </div>
     </div>
   </div>
 
@@ -897,12 +943,12 @@
   </div>
 
   <!-- Scripts (Preserving NotifyModel + Push + Storage + Firebase + App) -->
-  <script src="sdk/notify-model.js?v=5.7"></script>
-  <script src="js/storage.js?v=5.7"></script>
-  <script src="js/pwa.js?v=5.7"></script>
-  <script src="js/firebase-sync.js?v=5.7"></script>
-  <script src="js/notification.js?v=5.7"></script>
-  <script src="js/app.js?v=5.7"></script>
+  <script src="sdk/notify-model.js?v=6.0"></script>
+  <script src="js/storage.js?v=6.0"></script>
+  <script src="js/pwa.js?v=6.0"></script>
+  <script src="js/firebase-sync.js?v=6.0"></script>
+  <script src="js/notification.js?v=6.0"></script>
+  <script src="js/app.js?v=6.0"></script>
 </body>
 
 </html>
