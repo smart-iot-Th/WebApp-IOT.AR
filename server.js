@@ -120,6 +120,32 @@ const serverAlertCooldowns = {
 };
 const ALERT_COOLDOWN_MS = 5 * 60 * 1000;
 
+// Hardware Sanity Bounds Filter for PZEM-004T-100A (rejects EMI/SoftwareSerial glitch spikes!)
+function isPzemReadingSane(t) {
+  if (!t || typeof t !== 'object') return false;
+  const v = t.voltage !== null && t.voltage !== undefined ? Number(t.voltage) : 0;
+  const a = t.current !== null && t.current !== undefined ? Number(t.current) : 0;
+  const w = t.power !== null && t.power !== undefined ? Number(t.power) : 0;
+  const kwh = t.energy !== null && t.energy !== undefined ? Number(t.energy) : 0;
+  const hz = t.frequency !== null && t.frequency !== undefined ? Number(t.frequency) : 0;
+  const pf = t.pf !== null && t.pf !== undefined ? Number(t.pf) : 0;
+
+  if (!Number.isFinite(v) || !Number.isFinite(a) || !Number.isFinite(w) || !Number.isFinite(kwh) || !Number.isFinite(hz) || !Number.isFinite(pf)) return false;
+  if (v < 0 || v > 300 || (v > 0 && v < 60)) return false;
+  if (a < 0 || a > 100) return false;
+  if (w < 0 || w > 25000) return false;
+  if (v > 0 && a >= 0.1 && w > (v * a + 80)) return false;
+  if (kwh < 0 || kwh > 99999) return false;
+  if (hz !== 0 && (hz < 45 || hz > 65)) return false;
+  if (pf < 0 || pf > 1.05) return false;
+  return true;
+}
+
+function sanitizeHistoryArray(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter(h => h && h.time && isPzemReadingSane(h));
+}
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=UTF-8',
   '.css': 'text/css; charset=UTF-8',
@@ -465,7 +491,7 @@ const server = http.createServer(async (req, res) => {
         repo: BRIDGE_CFG.githubRepo,
         twoWayReady: Boolean(BRIDGE_CFG.githubToken)
       },
-      history: db.history || [],
+      history: sanitizeHistoryArray(db.history || []),
       publicKey: notifyEngine.getPublicKey(),
       tunnelUrl: activeTunnelUrl,
       apps: notifyEngine.getApps(),
@@ -643,6 +669,29 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 8.1 Clear All Graph History (DELETE /api/history or POST /api/history/clear)
+  if ((req.method === 'DELETE' && pathname === '/api/history') || (req.method === 'POST' && pathname === '/api/history/clear')) {
+    const db = readDb();
+    const removedCount = Array.isArray(db.history) ? db.history.length : 0;
+    db.history = [];
+    writeDb(db);
+    broadcastSSE('history_cleared', { removedCount, clearedAt: Date.now() });
+    sendJson(res, 200, { success: true, removedCount, history: [] });
+    return;
+  }
+
+  // 8.2 Clean Only Abnormal EMI Spike Points (POST /api/history/clean-spikes)
+  if (req.method === 'POST' && pathname === '/api/history/clean-spikes') {
+    const db = readDb();
+    const before = Array.isArray(db.history) ? db.history.length : 0;
+    db.history = sanitizeHistoryArray(db.history || []);
+    const removedCount = before - db.history.length;
+    writeDb(db);
+    broadcastSSE('history_updated', { historyCount: db.history.length, removedCount });
+    sendJson(res, 200, { success: true, before, after: db.history.length, removedCount });
+    return;
+  }
+
   // 9. Health Check
   if (req.method === 'GET' && pathname === '/api/health') {
     sendJson(res, 200, {
@@ -666,18 +715,30 @@ const server = http.createServer(async (req, res) => {
       const db = readDb();
       const now = Date.now();
 
-      db.telemetry = {
+      const incomingTelemetry = {
         voltage: payload.voltage !== undefined ? Number(payload.voltage) : db.telemetry.voltage,
         current: payload.current !== undefined ? Number(payload.current) : db.telemetry.current,
         power: payload.power !== undefined ? Number(payload.power) : db.telemetry.power,
         energy: payload.energy !== undefined ? Number(payload.energy) : db.telemetry.energy,
         frequency: payload.frequency !== undefined ? Number(payload.frequency) : db.telemetry.frequency,
-        pf: payload.pf !== undefined ? Number(payload.pf) : db.telemetry.pf,
-        pzem_valid: payload.pzem_valid !== undefined ? Boolean(payload.pzem_valid) : true,
-        rssi: payload.rssi !== undefined ? Number(payload.rssi) : db.telemetry.rssi,
-        uptime_sec: payload.uptime_sec !== undefined ? Number(payload.uptime_sec) : db.telemetry.uptime_sec,
-        timestamp: now
+        pf: payload.pf !== undefined ? Number(payload.pf) : db.telemetry.pf
       };
+
+      const readingSane = isPzemReadingSane(incomingTelemetry);
+      if (readingSane) {
+        db.telemetry = {
+          ...incomingTelemetry,
+          pzem_valid: payload.pzem_valid !== undefined ? Boolean(payload.pzem_valid) : true,
+          rssi: payload.rssi !== undefined ? Number(payload.rssi) : db.telemetry.rssi,
+          uptime_sec: payload.uptime_sec !== undefined ? Number(payload.uptime_sec) : db.telemetry.uptime_sec,
+          timestamp: now
+        };
+      } else {
+        console.warn(`[EMI-Filter] Rejected abnormal POST telemetry: V=${incomingTelemetry.voltage} A=${incomingTelemetry.current} W=${incomingTelemetry.power} kWh=${incomingTelemetry.energy} Hz=${incomingTelemetry.frequency} PF=${incomingTelemetry.pf}`);
+        db.telemetry.rssi = payload.rssi !== undefined ? Number(payload.rssi) : db.telemetry.rssi;
+        db.telemetry.uptime_sec = payload.uptime_sec !== undefined ? Number(payload.uptime_sec) : db.telemetry.uptime_sec;
+        db.telemetry.timestamp = now;
+      }
 
       db.device = db.device || {};
       db.device.lastSeen = now;
@@ -688,7 +749,7 @@ const server = http.createServer(async (req, res) => {
 
       db.history = db.history || [];
       const lastPoint = db.history.length > 0 ? db.history[db.history.length - 1] : null;
-      if (!lastPoint || (now - lastPoint.time >= 45000)) {
+      if (readingSane && (!lastPoint || (now - lastPoint.time >= 45000))) {
         db.history.push({
           time: now,
           voltage: db.telemetry.voltage,
@@ -935,7 +996,7 @@ function startGitHubTelemetryPoller() {
 
       const db = readDb();
       const hasPzem = t.voltage !== undefined && t.voltage !== null;
-      db.telemetry = {
+      const candidateTelemetry = {
         voltage: hasPzem ? Number(t.voltage) : null,
         current: (t.current !== undefined && t.current !== null) ? Number(t.current) : null,
         power: (t.power !== undefined && t.power !== null) ? Number(t.power) : null,
@@ -947,6 +1008,16 @@ function startGitHubTelemetryPoller() {
         uptime_sec: t.uptime_sec !== undefined ? Number(t.uptime_sec) : db.telemetry.uptime_sec,
         timestamp: !Number.isNaN(remoteMs) ? remoteMs : now
       };
+
+      const isSane = !hasPzem || isPzemReadingSane(candidateTelemetry);
+      if (isSane) {
+        db.telemetry = candidateTelemetry;
+      } else {
+        console.warn('[PZEM Guard] ⚠️ Rejected corrupted GitHub telemetry spike:', JSON.stringify(candidateTelemetry));
+        db.telemetry.rssi = candidateTelemetry.rssi;
+        db.telemetry.uptime_sec = candidateTelemetry.uptime_sec;
+        db.telemetry.timestamp = candidateTelemetry.timestamp;
+      }
 
       // Respect local Mutation Hold Guard so recent WebApp clicks are never reverted by an older GitHub snapshot
       if (state.commands && now > localMutationHoldUntil) {
@@ -965,8 +1036,8 @@ function startGitHubTelemetryPoller() {
       if (t.rssi !== undefined) db.device.rssi = Number(t.rssi);
       if (t.uptime_sec !== undefined) db.device.uptime_sec = Number(t.uptime_sec);
 
-      db.history = db.history || [];
-      if (hasPzem && (Number(t.voltage) > 0 || db.telemetry.pzem_valid)) {
+      db.history = sanitizeHistoryArray(db.history || []);
+      if (isSane && hasPzem && (Number(t.voltage) > 0 || db.telemetry.pzem_valid)) {
         const lastPoint = db.history.length > 0 ? db.history[db.history.length - 1] : null;
         if (!lastPoint || (now - lastPoint.time >= 45000)) {
           db.history.push({
@@ -1036,7 +1107,7 @@ function startS3LocalServerSync() {
               if (!rec || !rec.ts || !rec.data) continue;
               const tsMs = rec.ts > 1e12 ? rec.ts : rec.ts * 1000;
               const bucket = Math.floor(tsMs / 10000);
-              const hasRealPzem = rec.data.voltage !== undefined && (Number(rec.data.voltage) > 0 || rec.data.pzem_valid === true);
+              const hasRealPzem = rec.data.voltage !== undefined && (Number(rec.data.voltage) > 0 || rec.data.pzem_valid === true) && isPzemReadingSane(rec.data);
               if (!existingMap.has(bucket) && hasRealPzem) {
                 existingMap.set(bucket, {
                   time: tsMs,

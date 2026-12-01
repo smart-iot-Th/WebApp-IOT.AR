@@ -300,6 +300,13 @@
     if (hostEl) {
       hostEl.textContent = window.location.origin;
     }
+
+    const graphCountEl = document.getElementById('adminGraphPointsCount');
+    if (graphCountEl) {
+      const hist = Array.isArray(safeData.history) ? safeData.history : [];
+      graphCountEl.textContent = `จำนวนข้อมูลกราฟปัจจุบัน: ${hist.length} จุด`;
+      graphCountEl.className = hist.length > 0 ? 'admin-status-pill online' : 'admin-status-pill offline';
+    }
   }
 
   function renderOverviewRelayGrid(relays) {
@@ -965,6 +972,63 @@
       }
     } catch (e) {
       alert('⚠️ ผิดพลาด: ' + e.message);
+    }
+  };
+
+  window.clearAdminGraphHistory = async function () {
+    if (!confirm('คุณต้องการล้างข้อมูลกราฟวิเคราะห์พลังงานทั้งหมด (กำลังไฟฟ้า, แรงดัน, กระแส, พลังงานสะสม) บนหน้า Web App ใช่หรือไม่?\n\nการดำเนินการนี้จะรีเซ็ตกราฟทุกเครื่องเป็นค่าว่างทันที')) return;
+    const btn = document.getElementById('btnClearGraphHistory');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังล้างข้อมูลกราฟ...'; }
+    try {
+      const targets = [resolveApiUrl('/api/history/clear')];
+      const cloudClearUrl = CLOUD_RENDER_HUB + '/api/history/clear';
+      if (!targets.includes(cloudClearUrl)) targets.push(cloudClearUrl);
+
+      const results = await Promise.allSettled(
+        targets.map(url => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' } }))
+      );
+      const okCount = results.filter(r => r.status === 'fulfilled' && r.value && r.value.ok).length;
+      if (okCount > 0) {
+        alert('🗑️ ล้างข้อมูลกราฟวิเคราะห์พลังงานเรียบร้อยแล้ว! หน้ากราฟใน Web App จะรีเซ็ตอัตโนมัติทันที');
+        await fetchStatus();
+      } else {
+        alert('⚠️ ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อล้างข้อมูลกราฟได้ กรุณาลองใหม่อีกครั้ง');
+      }
+    } catch (e) {
+      alert('⚠️ เกิดข้อผิดพลาดในการล้างข้อมูลกราฟ: ' + e.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🗑️ ล้างข้อมูลกราฟทั้งหมด (Clear Graph History)'; }
+    }
+  };
+
+  window.cleanAdminGraphSpikes = async function () {
+    if (!confirm('ต้องการตรวจสอบและลบเฉพาะจุดข้อมูลที่พุ่งผิดปกติ (EMI Spike) โดยเก็บข้อมูลกราฟที่ปกติไว้ใช่หรือไม่?')) return;
+    const btn = document.getElementById('btnCleanGraphSpikes');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังสแกนและล้างค่าผิดปกติ...'; }
+    try {
+      const targets = [resolveApiUrl('/api/history/clean-spikes')];
+      const cloudCleanUrl = CLOUD_RENDER_HUB + '/api/history/clean-spikes';
+      if (!targets.includes(cloudCleanUrl)) targets.push(cloudCleanUrl);
+
+      const results = await Promise.allSettled(
+        targets.map(async (url) => {
+          const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+          return r.ok ? await r.json() : null;
+        })
+      );
+      const valid = results.filter(r => r.status === 'fulfilled' && r.value && r.value.success).map(r => r.value);
+      if (valid.length > 0) {
+        const totalRemoved = valid.reduce((sum, item) => sum + (Number(item.removed) || 0), 0);
+        const remaining = valid[0].remaining ?? 0;
+        alert(`🧹 ตรวจสอบและล้างค่าพุ่งผิดปกติเรียบร้อย!\nลบจุดผิดปกติออก ${totalRemoved} จุด (คงเหลือข้อมูลปกติ ${remaining} จุด)`);
+        await fetchStatus();
+      } else {
+        alert('⚠️ ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อล้างค่าผิดปกติได้ กรุณาลองใหม่อีกครั้ง');
+      }
+    } catch (e) {
+      alert('⚠️ เกิดข้อผิดพลาด: ' + e.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🧹 ล้างเฉพาะค่าพุ่งผิดปกติ (Clean EMI Spikes)'; }
     }
   };
 

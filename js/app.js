@@ -504,6 +504,22 @@ function connectRealtimeStream(origin) {
       } catch (_) {}
     });
 
+    sseSource.addEventListener('history_cleared', () => {
+      if (window.latestEsp32Data) {
+        window.latestEsp32Data.history = [];
+      }
+      if (window.renderAllEsp32Charts) {
+        window.renderAllEsp32Charts([], esp32Online, (window.latestEsp32Data && window.latestEsp32Data.telemetry) || {});
+      }
+      if (typeof showToast === 'function') {
+        showToast('🧹 ล้างข้อมูลกราฟวิเคราะห์เรียบร้อยแล้ว', 'success');
+      }
+    });
+
+    sseSource.addEventListener('history_updated', () => {
+      fetchEsp32Telemetry();
+    });
+
     sseSource.onerror = () => {
       sseConnected = false;
       reschedulePolling();
@@ -934,35 +950,56 @@ function renderSingleSplineChart({
   }
 }
 
+function isSaneHistoryPoint(h) {
+  if (!h || typeof h !== 'object') return false;
+  const v = Number(h.voltage);
+  const c = Number(h.current);
+  const p = Number(h.power);
+  const e = Number(h.energy);
+  const f = h.frequency !== undefined ? Number(h.frequency) : 50;
+  const pf = h.pf !== undefined ? Number(h.pf) : 1;
+
+  if (![v, c, p, e, f, pf].every(Number.isFinite)) return false;
+  if (v < 0 || v > 300 || (v > 0 && v < 60)) return false;
+  if (c < 0 || c > 100) return false;
+  if (p < 0 || p > 25000) return false;
+  if (e < 0 || e > 99999) return false;
+  if (f !== 0 && (f < 45 || f > 65)) return false;
+  if (pf < 0 || pf > 1.05) return false;
+  if (v >= 60 && c >= 0.1 && p > (v * c + 80)) return false;
+  return true;
+}
+
 window.renderAllEsp32Charts = function(history, isOnline, telemetry = {}) {
-  const list = Array.isArray(history) ? history : [];
+  const list = Array.isArray(history) ? history.filter(isSaneHistoryPoint) : [];
+  const safeTelemetry = isSaneHistoryPoint(telemetry) ? telemetry : {};
   renderSingleSplineChart({
     areaId: 'pathPowerArea', lineId: 'pathPowerLine', pointsId: 'pointsPower',
     emptyOverlayId: 'emptyChartPower', badgeId: 'chartBadgePower', axisId: 'axisPower',
     yLabelTopId: 'yLabelTopPower', yLabelMidId: 'yLabelMidPower', yLabelBotId: 'yLabelBotPower',
     series: list.map(h => ({ time: h.time, val: h.power })),
-    unit: 'W', currentVal: telemetry.power, isOnline, badgeClass: 'power', metricType: 'power', decimals: 1
+    unit: 'W', currentVal: safeTelemetry.power, isOnline, badgeClass: 'power', metricType: 'power', decimals: 1
   });
   renderSingleSplineChart({
     areaId: 'pathVoltageArea', lineId: 'pathVoltageLine', pointsId: 'pointsVoltage',
     emptyOverlayId: 'emptyChartVoltage', badgeId: 'chartBadgeVoltage', axisId: 'axisVoltage',
     yLabelTopId: 'yLabelTopVoltage', yLabelMidId: 'yLabelMidVoltage', yLabelBotId: 'yLabelBotVoltage',
     series: list.map(h => ({ time: h.time, val: h.voltage })),
-    unit: 'V', currentVal: telemetry.voltage, isOnline, badgeClass: 'volt', metricType: 'voltage', decimals: 1
+    unit: 'V', currentVal: safeTelemetry.voltage, isOnline, badgeClass: 'volt', metricType: 'voltage', decimals: 1
   });
   renderSingleSplineChart({
     areaId: 'pathCurrentArea', lineId: 'pathCurrentLine', pointsId: 'pointsCurrent',
     emptyOverlayId: 'emptyChartCurrent', badgeId: 'chartBadgeCurrent', axisId: 'axisCurrent',
     yLabelTopId: 'yLabelTopCurrent', yLabelMidId: 'yLabelMidCurrent', yLabelBotId: 'yLabelBotCurrent',
     series: list.map(h => ({ time: h.time, val: h.current })),
-    unit: 'A', currentVal: telemetry.current, isOnline, badgeClass: 'curr', metricType: 'current', decimals: 3
+    unit: 'A', currentVal: safeTelemetry.current, isOnline, badgeClass: 'curr', metricType: 'current', decimals: 3
   });
   renderSingleSplineChart({
     areaId: 'pathEnergyArea', lineId: 'pathEnergyLine', pointsId: 'pointsEnergy',
     emptyOverlayId: 'emptyChartEnergy', badgeId: 'chartBadgeEnergy', axisId: 'axisEnergy',
     yLabelTopId: 'yLabelTopEnergy', yLabelMidId: 'yLabelMidEnergy', yLabelBotId: 'yLabelBotEnergy',
     series: list.map(h => ({ time: h.time, val: h.energy })),
-    unit: 'kWh', currentVal: telemetry.energy, isOnline, badgeClass: 'energy', metricType: 'energy', decimals: 3
+    unit: 'kWh', currentVal: safeTelemetry.energy, isOnline, badgeClass: 'energy', metricType: 'energy', decimals: 3
   });
 };
 

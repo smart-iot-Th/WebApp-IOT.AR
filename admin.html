@@ -820,6 +820,30 @@
           </div>
         </div>
 
+        <!-- Energy Analytics Graph Data Management Card -->
+        <div class="admin-card" style="margin-bottom: 18px;">
+          <div class="admin-card-header">
+            <div class="admin-card-title">
+              <span>📊 จัดการข้อมูลกราฟวิเคราะห์พลังงาน (เชื่อมตรงหน้ากราฟ Web App)</span>
+            </div>
+            <span class="admin-status-pill online" id="adminGraphPointsCount">กำลังโหลดข้อมูลกราฟ...</span>
+          </div>
+          <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px;">
+            <p style="margin: 0; font-size: 0.86rem; color: var(--admin-text-muted); line-height: 1.6;">
+              ใช้สำหรับล้างค่าขยะ/สัญญาณรบกวน (EMI Spike) หรือรีเซ็ตข้อมูลกราฟวิเคราะห์พลังงานทั้งหมด (กำลังไฟฟ้า W, แรงดัน V, กระแส A, พลังงานสะสม kWh)
+              โดยระบบจะส่งสัญญาณรีเฟรชหน้ากราฟวิเคราะห์ใน Web App ทุกเครื่องแบบเรียลไทม์ทันที
+            </p>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button type="button" class="admin-btn outline" id="btnCleanGraphSpikes" onclick="cleanAdminGraphSpikes()">
+                🧹 ล้างเฉพาะค่าพุ่งผิดปกติ (Clean EMI Spikes)
+              </button>
+              <button type="button" class="admin-btn danger" id="btnClearGraphHistory" onclick="clearAdminGraphHistory()">
+                🗑️ ล้างข้อมูลกราฟทั้งหมด (Clear Graph History)
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Recent Notification History Table -->
         <div class="admin-card">
           <div class="admin-card-header">
@@ -849,9 +873,9 @@
     </main>
   </div>
 
-  <script src="sdk/notify-model.js?v=6.0"></script>
-  <script src="js/storage.js?v=6.0"></script>
-  <script src="js/admin.js?v=6.0"></script>
+  <script src="sdk/notify-model.js?v=6.2"></script>
+  <script src="js/storage.js?v=6.2"></script>
+  <script src="js/admin.js?v=6.2"></script>
 </body>
 
 </html>
