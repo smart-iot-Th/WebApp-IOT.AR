@@ -1018,8 +1018,8 @@
       );
       const valid = results.filter(r => r.status === 'fulfilled' && r.value && r.value.success).map(r => r.value);
       if (valid.length > 0) {
-        const totalRemoved = valid.reduce((sum, item) => sum + (Number(item.removed) || 0), 0);
-        const remaining = valid[0].remaining ?? 0;
+        const totalRemoved = valid.reduce((sum, item) => sum + (Number(item.removedCount ?? item.removed) || 0), 0);
+        const remaining = valid[0].after ?? valid[0].remaining ?? 0;
         alert(`🧹 ตรวจสอบและล้างค่าพุ่งผิดปกติเรียบร้อย!\nลบจุดผิดปกติออก ${totalRemoved} จุด (คงเหลือข้อมูลปกติ ${remaining} จุด)`);
         await fetchStatus();
       } else {
