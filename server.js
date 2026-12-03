@@ -116,9 +116,13 @@ const serverAlertCooldowns = {
   power: 0,
   energy: 0,
   frequency: 0,
-  pf: 0
+  pf: 0,
+  outage: 0
 };
 const ALERT_COOLDOWN_MS = 5 * 60 * 1000;
+const POWER_OUTAGE_GRACE_MS = 150 * 1000; // รอ 2.5 นาที (150 วินาที) หลังเปิดบอร์ด/เริ่มไฟดับก่อนแจ้งเตือนครั้งแรก
+let powerOutageSince = 0;
+let powerOutageAlerted = false;
 
 // Hardware Sanity Bounds Filter for PZEM-004T-100A (rejects EMI/SoftwareSerial glitch spikes!)
 function isPzemReadingSane(t) {
@@ -177,7 +181,6 @@ async function triggerSensorAlert(title, body, meta = {}, priority = 'high') {
 
 function evaluateServerAlerts(telemetry, targets) {
   if (!telemetry || telemetry.voltage === null || telemetry.voltage === undefined) return;
-  if (telemetry.pzem_valid === false && Number(telemetry.voltage) === 0) return;
   const now = Date.now();
   const v = Number(telemetry.voltage);
   const a = Number(telemetry.current || 0);
@@ -185,6 +188,48 @@ function evaluateServerAlerts(telemetry, targets) {
   const kwh = Number(telemetry.energy || 0);
   const hz = Number(telemetry.frequency || 0);
   const pf = Number(telemetry.pf || 0);
+  const uptimeSec = telemetry.uptime_sec !== undefined && telemetry.uptime_sec !== null
+    ? Number(telemetry.uptime_sec)
+    : 999;
+
+  // ตรวจจับสถานะไฟดับ (PZEM อ่านไม่ได้ / Response timeout / แรงดัน 0V, กำลังไฟ 0W, ความถี่ 0Hz)
+  const isPowerOutage = (telemetry.pzem_valid === false && v <= 10) || (v === 0 && w === 0 && hz === 0);
+  if (isPowerOutage) {
+    if (powerOutageSince === 0) {
+      powerOutageSince = now;
+    }
+    const persistedMs = now - powerOutageSince;
+    // ห้ามแจ้งเตือนตอนเพิ่งเสียบไฟ/เปิดบอร์ดใหม่ (< 2.5 นาที) และต้องพบค่าเดิมต่อเนื่อง >= 2.5 นาที
+    if (uptimeSec >= 150 && persistedMs >= POWER_OUTAGE_GRACE_MS) {
+      if (now - serverAlertCooldowns.outage >= ALERT_COOLDOWN_MS) {
+        serverAlertCooldowns.outage = now;
+        powerOutageAlerted = true;
+        const minsOut = Math.max(2, Math.round(persistedMs / 60000));
+        triggerSensorAlert(
+          '⚡ แจ้งเตือนไฟดับ! (Power Outage)',
+          `ตรวจพบแรงดันไฟฟ้า 0.0 V / เซนเซอร์ PZEM ไม่ได้รับไฟ AC ต่อเนื่องประมาณ ${minsOut} นาที กรุณาตรวจสอบระบบไฟฟ้าและเบรกเกอร์ (แจ้งเตือนซ้ำทุก 5 นาที)`,
+          { metric: 'outage', val: 0, uptimeSec },
+          'high'
+        );
+      }
+    }
+    return;
+  } else {
+    // ไฟฟ้ากลับมาปกติแล้ว (V >= 60V และ pzem_valid)
+    if (powerOutageAlerted && v >= 60) {
+      powerOutageAlerted = false;
+      powerOutageSince = 0;
+      serverAlertCooldowns.outage = 0;
+      triggerSensorAlert(
+        '✅ ไฟฟ้ากลับมาปกติแล้ว!',
+        `ตรวจพบแรงดันไฟฟ้ากลับมาที่ ${v.toFixed(1)} V (${hz.toFixed(1)} Hz) ระบบจ่ายไฟกลับมาทำงานตามปกติ`,
+        { metric: 'outage_recovered', val: v },
+        'normal'
+      );
+    } else if (v >= 60) {
+      powerOutageSince = 0;
+    }
+  }
 
   const activeTargets = { ...DEFAULT_TARGETS, ...(targets || {}) };
 

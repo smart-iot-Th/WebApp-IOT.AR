@@ -29,8 +29,12 @@
     power: 0,
     energy: 0,
     frequency: 0,
-    pf: 0
+    pf: 0,
+    outage: 0
   };
+  const POWER_OUTAGE_GRACE_MS = 150 * 1000; // รอ 2.5 นาทีหลังเปิดบอร์ด/เริ่มไฟดับก่อนแจ้งเตือน
+  let powerOutageSince = 0;
+  let powerOutageAlerted = false;
   let lastOnlineState = null;
   const lastRelayStates = {
     relay1: null,
@@ -477,6 +481,46 @@
       const kwh = Number(telemetry.energy || 0);
       const hz = Number(telemetry.frequency || 0);
       const pf = Number(telemetry.pf || 0);
+      const uptimeSec = telemetry.uptime_sec !== undefined && telemetry.uptime_sec !== null
+        ? Number(telemetry.uptime_sec)
+        : 999;
+
+      // ตรวจจับสถานะไฟดับ (0V / PZEM Timeout) — ข้ามช่วง 2.5 นาทีแรกหลังเสียบไฟ และแจ้งเตือนซ้ำทุก 5 นาที
+      const isPowerOutage = (telemetry.pzem_valid === false && v <= 10) || (v === 0 && w === 0 && hz === 0);
+      if (isPowerOutage) {
+        if (powerOutageSince === 0) powerOutageSince = now;
+        const persistedMs = now - powerOutageSince;
+        if (uptimeSec >= 150 && persistedMs >= POWER_OUTAGE_GRACE_MS) {
+          if (now - lastAlertTimes.outage >= COOLDOWN_MS) {
+            lastAlertTimes.outage = now;
+            powerOutageAlerted = true;
+            const minsOut = Math.max(2, Math.round(persistedMs / 60000));
+            this.addNotif({
+              title: '⚡ แจ้งเตือนไฟดับ! (Power Outage)',
+              desc: `ตรวจพบแรงดันไฟฟ้า 0.0 V / เซนเซอร์ PZEM ไม่ได้รับไฟ AC ต่อเนื่องประมาณ ${minsOut} นาที กรุณาตรวจสอบระบบไฟฟ้าและเบรกเกอร์`,
+              type: 'warning',
+              meta: { metric: 'outage', val: 0 },
+              sendToHub: false
+            });
+          }
+        }
+        return;
+      } else {
+        if (powerOutageAlerted && v >= 60) {
+          powerOutageAlerted = false;
+          powerOutageSince = 0;
+          lastAlertTimes.outage = 0;
+          this.addNotif({
+            title: '✅ ไฟฟ้ากลับมาปกติแล้ว!',
+            desc: `ตรวจพบแรงดันไฟฟ้ากลับมาที่ ${v.toFixed(1)} V (${hz.toFixed(1)} Hz) ระบบจ่ายไฟกลับมาทำงานตามปกติ`,
+            type: 'system',
+            meta: { metric: 'outage_recovered', val: v },
+            sendToHub: false
+          });
+        } else if (v >= 60) {
+          powerOutageSince = 0;
+        }
+      }
 
       if (now - lastAlertTimes.voltage > COOLDOWN_MS) {
         if (v > targets.voltageMax) {
