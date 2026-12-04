@@ -150,6 +150,71 @@ function sanitizeHistoryArray(list) {
   return list.filter(h => h && h.time && isPzemReadingSane(h));
 }
 
+// Multi-Resolution History Compaction: retains full 24h (3m res) + 7d (30m res) + 30d (2h res) cleanly (~1000 pts max)
+function compactHistoryMultiRes(list, now = Date.now()) {
+  const clean = sanitizeHistoryArray(list).sort((a, b) => a.time - b.time);
+  const cutoff31d = now - (31 * 24 * 3600 * 1000);
+  const cutoff7d = now - (7 * 24 * 3600 * 1000);
+  const cutoff24h = now - (24 * 3600 * 1000);
+
+  const buckets = new Map();
+  for (const h of clean) {
+    if (h.time < cutoff31d || h.time > now + 60000) continue;
+    let bucketMs = 3 * 60 * 1000; // <= 24h: 3-minute resolution
+    if (h.time < cutoff7d) bucketMs = 2 * 3600 * 1000; // 7d-30d: 2-hour resolution
+    else if (h.time < cutoff24h) bucketMs = 30 * 60 * 1000; // 1d-7d: 30-minute resolution
+
+    const key = `${bucketMs}:${Math.floor(h.time / bucketMs)}`;
+    const existing = buckets.get(key);
+    if (!existing) {
+      buckets.set(key, {
+        time: h.time,
+        voltage: Number(h.voltage),
+        current: Number(h.current),
+        power: Number(h.power),
+        energy: Number(h.energy),
+        frequency: Number(h.frequency || 0),
+        pf: Number(h.pf || 0),
+        _n: 1
+      });
+    } else {
+      const n = existing._n + 1;
+      existing.time = Math.max(existing.time, h.time);
+      existing.voltage = (existing.voltage * existing._n + Number(h.voltage)) / n;
+      existing.current = (existing.current * existing._n + Number(h.current)) / n;
+      existing.power = (existing.power * existing._n + Number(h.power)) / n;
+      existing.energy = Math.max(existing.energy, Number(h.energy));
+      existing.frequency = (existing.frequency * existing._n + Number(h.frequency || 0)) / n;
+      existing.pf = (existing.pf * existing._n + Number(h.pf || 0)) / n;
+      existing._n = n;
+    }
+  }
+
+  return Array.from(buckets.values())
+    .sort((a, b) => a.time - b.time)
+    .map(b => ({
+      time: b.time,
+      voltage: Number(b.voltage.toFixed(1)),
+      current: Number(b.current.toFixed(3)),
+      power: Number(b.power.toFixed(1)),
+      energy: Number(b.energy.toFixed(3)),
+      frequency: Number(b.frequency.toFixed(1)),
+      pf: Number(b.pf.toFixed(2))
+    }));
+}
+
+function appendHistoryPoint(db, point, minIntervalMs = 120000) {
+  db.history = Array.isArray(db.history) ? db.history : [];
+  if (!point || !isPzemReadingSane(point)) return;
+  const lastPoint = db.history.length > 0 ? db.history[db.history.length - 1] : null;
+  if (!lastPoint || (point.time - lastPoint.time >= minIntervalMs)) {
+    db.history.push(point);
+    if (db.history.length > 1100) {
+      db.history = compactHistoryMultiRes(db.history, Date.now());
+    }
+  }
+}
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=UTF-8',
   '.css': 'text/css; charset=UTF-8',
@@ -792,10 +857,8 @@ const server = http.createServer(async (req, res) => {
       if (payload.uptime_sec !== undefined) db.device.uptime_sec = Number(payload.uptime_sec);
       if (payload.deviceId) db.device.id = payload.deviceId;
 
-      db.history = db.history || [];
-      const lastPoint = db.history.length > 0 ? db.history[db.history.length - 1] : null;
-      if (readingSane && (!lastPoint || (now - lastPoint.time >= 45000))) {
-        db.history.push({
+      if (readingSane) {
+        appendHistoryPoint(db, {
           time: now,
           voltage: db.telemetry.voltage,
           current: db.telemetry.current,
@@ -803,8 +866,7 @@ const server = http.createServer(async (req, res) => {
           energy: db.telemetry.energy,
           frequency: db.telemetry.frequency,
           pf: db.telemetry.pf
-        });
-        if (db.history.length > 1500) db.history.shift();
+        }, 120000);
       }
 
       writeDb(db);
@@ -1083,19 +1145,15 @@ function startGitHubTelemetryPoller() {
 
       db.history = sanitizeHistoryArray(db.history || []);
       if (isSane && hasPzem && (Number(t.voltage) > 0 || db.telemetry.pzem_valid)) {
-        const lastPoint = db.history.length > 0 ? db.history[db.history.length - 1] : null;
-        if (!lastPoint || (now - lastPoint.time >= 45000)) {
-          db.history.push({
-            time: !Number.isNaN(remoteMs) ? remoteMs : now,
-            voltage: db.telemetry.voltage,
-            current: db.telemetry.current,
-            power: db.telemetry.power,
-            energy: db.telemetry.energy,
-            frequency: db.telemetry.frequency,
-            pf: db.telemetry.pf
-          });
-          if (db.history.length > 1500) db.history.shift();
-        }
+        appendHistoryPoint(db, {
+          time: !Number.isNaN(remoteMs) ? remoteMs : now,
+          voltage: db.telemetry.voltage,
+          current: db.telemetry.current,
+          power: db.telemetry.power,
+          energy: db.telemetry.energy,
+          frequency: db.telemetry.frequency,
+          pf: db.telemetry.pf
+        }, 120000);
       }
 
       writeDb(db);

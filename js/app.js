@@ -865,21 +865,60 @@ function renderSingleSplineChart({
 
   const now = Date.now();
   let windowDuration = 24 * 3600 * 1000;
-  if (currentChartRange === '7d') windowDuration = 7 * 24 * 3600 * 1000;
-  else if (currentChartRange === '30d') windowDuration = 30 * 24 * 3600 * 1000;
+  let bucketMs = 20 * 60 * 1000; // 24 ชม.: รวมกลุ่มทุก 20 นาที (สูงสุด ~72 จุด)
+  if (currentChartRange === '7d') {
+    windowDuration = 7 * 24 * 3600 * 1000;
+    bucketMs = 2 * 3600 * 1000; // 7 วัน: รวมกลุ่มทุก 2 ชม. (สูงสุด ~84 จุด)
+  } else if (currentChartRange === '30d') {
+    windowDuration = 30 * 24 * 3600 * 1000;
+    bucketMs = 8 * 3600 * 1000; // 30 วัน: รวมกลุ่มทุก 8 ชม. (สูงสุด ~90 จุด)
+  }
   const windowStart = now - windowDuration;
 
-  const inWindow = (Array.isArray(series) ? series : [])
+  const rawInWindow = (Array.isArray(series) ? series : [])
     .filter(s => s && s.time && s.val !== null && s.val !== undefined && s.time >= windowStart && s.time <= now)
     .sort((a, b) => a.time - b.time);
 
+  // Resample/Bucket ข้อมูลตามช่วงเวลาที่เลือก เพื่อให้เส้นกราฟสมดุลและแสดงตรงสเกลเวลาจริง
+  const bucketMap = new Map();
+  for (const s of rawInWindow) {
+    const key = Math.floor(s.time / bucketMs);
+    const prev = bucketMap.get(key);
+    if (!prev) {
+      bucketMap.set(key, { time: s.time, sum: Number(s.val), max: Number(s.val), count: 1 });
+    } else {
+      prev.time = Math.max(prev.time, s.time);
+      prev.sum += Number(s.val);
+      prev.max = Math.max(prev.max, Number(s.val));
+      prev.count += 1;
+    }
+  }
+  const inWindow = Array.from(bucketMap.values())
+    .sort((a, b) => a.time - b.time)
+    .map(b => ({
+      time: b.time,
+      val: metricType === 'energy' ? b.max : (b.sum / b.count)
+    }));
+
   const xMin = 46, plotW = 300, yBotLine = 80, plotH = 60;
+
+  // แสดงแกนเวลา X ให้เต็มกรอบเวลาจริงเสมอ (ครบ 24 ชม. / 7 วัน / 30 วัน ตามแท็บที่เลือก)
+  if (axisEl) {
+    const tickFractions = [0, 0.25, 0.5, 0.75, 1];
+    axisEl.innerHTML = tickFractions.map(frac => {
+      const tx = xMin + frac * plotW;
+      const d = new Date(windowStart + frac * windowDuration);
+      const txt = currentChartRange === '24h'
+        ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+        : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]}`;
+      return `<text x="${tx.toFixed(1)}" y="108" text-anchor="middle" class="chart-x-label">${txt}</text>`;
+    }).join('');
+  }
 
   if (inWindow.length === 0) {
     if (areaEl) areaEl.setAttribute('d', '');
     if (lineEl) lineEl.setAttribute('d', '');
     if (pointsEl) pointsEl.innerHTML = '';
-    if (axisEl) axisEl.innerHTML = '';
     if (emptyEl) {
       emptyEl.style.display = 'flex';
       const rangeText = currentChartRange === '7d' ? '7 วัน' : currentChartRange === '30d' ? '30 วัน' : '24 ชม.';
@@ -915,8 +954,10 @@ function renderSingleSplineChart({
   if (yLabelMidEl) yLabelMidEl.textContent = ((scaleMax + scaleMin) / 2).toFixed(decimals === 3 ? 2 : 0);
   if (yLabelBotEl) yLabelBotEl.textContent = scaleMin.toFixed(decimals === 3 ? 2 : 0);
 
-  const pts = inWindow.map((item, idx) => {
-    const x = inWindow.length === 1 ? (xMin + plotW / 2) : xMin + (idx / (inWindow.length - 1)) * plotW;
+  // วางตำแหน่งจุดกราฟตามเวลาจริงบนสเกลเต็ม 24 ชม. / 7 วัน / 30 วัน (ไม่ยืดข้อมูลไม่กี่ชั่วโมงเต็มจอ)
+  const pts = inWindow.map(item => {
+    const timeRatio = Math.max(0, Math.min(1, (item.time - windowStart) / windowDuration));
+    const x = xMin + timeRatio * plotW;
     const ratio = (Number(item.val) - scaleMin) / (scaleMax - scaleMin);
     const y = yBotLine - Math.max(0, Math.min(1, ratio)) * plotH;
     return { x, y, item };
@@ -932,20 +973,11 @@ function renderSingleSplineChart({
     const step = Math.max(1, Math.floor(pts.length / 8));
     pointsEl.innerHTML = pts.filter((_, i) => i % step === 0 || i === pts.length - 1).map(p => {
       const d = new Date(p.item.time);
-      const label = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const label = currentChartRange === '24h'
+        ? hm
+        : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${hm}`;
       return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" class="chart-point" onclick="selectChartPoint('${badgeId}', '${badgeClass}', '${label}', '${Number(p.item.val).toFixed(decimals)}', '${unit}')"></circle>`;
-    }).join('');
-  }
-
-  if (axisEl && pts.length > 0) {
-    const uniqueIdx = [...new Set([0, Math.floor(pts.length / 2), pts.length - 1])];
-    axisEl.innerHTML = uniqueIdx.map(idx => {
-      const p = pts[idx];
-      const d = new Date(p.item.time);
-      const txt = currentChartRange === '24h'
-        ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-        : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]}`;
-      return `<text x="${p.x.toFixed(1)}" y="108" text-anchor="middle" class="chart-x-label">${txt}</text>`;
     }).join('');
   }
 }
