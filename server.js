@@ -181,8 +181,8 @@ function compactHistoryMultiRes(list, now = Date.now()) {
       const n = existing._n + 1;
       existing.time = Math.max(existing.time, h.time);
       existing.voltage = (existing.voltage * existing._n + Number(h.voltage)) / n;
-      existing.current = (existing.current * existing._n + Number(h.current)) / n;
-      existing.power = (existing.power * existing._n + Number(h.power)) / n;
+      existing.current = Math.max(existing.current, Number(h.current));
+      existing.power = Math.max(existing.power, Number(h.power));
       existing.energy = Math.max(existing.energy, Number(h.energy));
       existing.frequency = (existing.frequency * existing._n + Number(h.frequency || 0)) / n;
       existing.pf = (existing.pf * existing._n + Number(h.pf || 0)) / n;
@@ -203,11 +203,14 @@ function compactHistoryMultiRes(list, now = Date.now()) {
     }));
 }
 
-function appendHistoryPoint(db, point, minIntervalMs = 120000) {
+function appendHistoryPoint(db, point, minIntervalMs = 90000) {
   db.history = Array.isArray(db.history) ? db.history : [];
   if (!point || !isPzemReadingSane(point)) return;
   const lastPoint = db.history.length > 0 ? db.history[db.history.length - 1] : null;
-  if (!lastPoint || (point.time - lastPoint.time >= minIntervalMs)) {
+  const elapsed = lastPoint ? (point.time - lastPoint.time) : Infinity;
+  // บันทึกทันทีหากกำลังไฟฟ้าเปลี่ยนแปลงเกิน 15W (ขั้นต่ำห่างกัน 15 วินาที) เพื่อให้จับจังหวะเปิด-ปิดเครื่องใช้ไฟฟ้าได้แม่นยำไม่ตกหล่น
+  const significantPowerChange = lastPoint && elapsed >= 15000 && Math.abs(Number(point.power || 0) - Number(lastPoint.power || 0)) >= 15;
+  if (!lastPoint || elapsed >= minIntervalMs || significantPowerChange) {
     db.history.push(point);
     if (db.history.length > 1100) {
       db.history = compactHistoryMultiRes(db.history, Date.now());

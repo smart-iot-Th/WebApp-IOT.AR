@@ -805,7 +805,7 @@ window.saveControlSettings = function() {
   alert('บันทึกและซิงค์สถานะการควบคุมเรียบร้อยแล้ว ✅');
 };
 
-// --- SCREEN 3: SMOOTH SPLINE CHARTS ---
+// --- SCREEN 3: SMOOTH MONOTONE SPLINE CHARTS (PROPORTIONAL & ZERO-CLIP) ---
 function getSmoothSplinePath(pts) {
   if (!pts || pts.length === 0) return '';
   if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
@@ -815,8 +815,8 @@ function getSmoothSplinePath(pts) {
 
   const cleanPts = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
-    if (pts[i].x - cleanPts[cleanPts.length - 1].x >= 1.0) cleanPts.push(pts[i]);
-    else if (i === pts.length - 1) cleanPts[cleanPts.length - 1] = pts[i];
+    if (pts[i].x - cleanPts[cleanPts.length - 1].x >= 1.2) cleanPts.push(pts[i]);
+    else cleanPts[cleanPts.length - 1] = pts[i];
   }
   if (cleanPts.length < 2) {
     return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[pts.length - 1].x.toFixed(1)} ${pts[pts.length - 1].y.toFixed(1)}`;
@@ -830,14 +830,74 @@ function getSmoothSplinePath(pts) {
     const p3 = i < cleanPts.length - 2 ? cleanPts[i + 2] : p2;
     const dx = p2.x - p1.x;
 
+    // หากจุดห่างกันมากเกิน 85px (เช่น บอร์ดปิดพักไปหลายชั่วโมง) ให้ลากเส้นตรงสะอาดๆ ไม่โค้งย้อยหลอกตา
+    if (dx > 85) {
+      d += ` L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+      continue;
+    }
+
     let s1 = (p2.y - p0.y) / ((p2.x - p0.x) || 1);
     let s2 = (p3.y - p1.y) / ((p3.x - p1.x) || 1);
     if ((p2.y - p1.y) * (p1.y - p0.y) <= 0) s1 = 0;
     if ((p3.y - p2.y) * (p2.y - p1.y) <= 0) s2 = 0;
 
-    d += ` C ${(p1.x + dx / 3).toFixed(1)} ${(p1.y + (s1 * dx) / 3).toFixed(1)}, ${(p2.x - dx / 3).toFixed(1)} ${(p2.y - (s2 * dx) / 3).toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    // Clamp จุดควบคุมไม่ให้เส้นโค้งพุ่งทะลุกรอบบนหรือมุดต่ำกว่าเส้น 0 เด็ดขาด
+    const minY = Math.min(p1.y, p2.y);
+    const maxY = Math.max(p1.y, p2.y);
+    const cy1 = Math.max(minY, Math.min(maxY, p1.y + (s1 * dx) / 3));
+    const cy2 = Math.max(minY, Math.min(maxY, p2.y - (s2 * dx) / 3));
+
+    d += ` C ${(p1.x + dx / 3).toFixed(1)} ${cy1.toFixed(1)}, ${(p2.x - dx / 3).toFixed(1)} ${cy2.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
   return d;
+}
+
+// คำนวณสเกลแกน Y ให้ได้เลขกลมสมมาตร (Top / Mid / Bot ห่างเท่ากันเป๊ะ ไม่มีเลขซ้ำหรือเลขขาด)
+function computeNiceYScale(rawMin, rawMax, metricType) {
+  const safeMin = Number.isFinite(rawMin) ? rawMin : 0;
+  const safeMax = Number.isFinite(rawMax) ? rawMax : 0;
+
+  if (metricType === 'power') {
+    const target = Math.max(20, safeMax * 1.15);
+    const steps = [20, 40, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 8000, 10000, 15000, 20000, 25000];
+    const max = steps.find(s => s >= target) || Math.ceil(target / 1000) * 1000;
+    return { min: 0, max, fmt: (v) => v >= 10000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(Math.round(v)) };
+  }
+
+  if (metricType === 'voltage') {
+    if (safeMax <= 0) {
+      return { min: 0, max: 250, fmt: (v) => String(Math.round(v)) };
+    }
+    if (safeMin >= 195 && safeMax <= 248) {
+      return { min: 200, max: 250, fmt: (v) => String(Math.round(v)) };
+    }
+    const min = Math.max(0, Math.floor((safeMin - 6) / 20) * 20);
+    let max = Math.ceil((Math.max(250, safeMax) + 6) / 20) * 20;
+    if (max <= min) max = min + 40;
+    return { min, max, fmt: (v) => String(Math.round(v)) };
+  }
+
+  if (metricType === 'current') {
+    const target = Math.max(0.20, safeMax * 1.15);
+    const steps = [0.20, 0.40, 0.60, 0.80, 1.00, 1.50, 2.00, 3.00, 4.00, 5.00, 6.00, 8.00, 10.0, 15.0, 20.0, 30.0, 50.0, 100.0];
+    const max = steps.find(s => s >= target) || 100.0;
+    const dec = max < 10 ? 2 : 1;
+    return { min: 0, max, fmt: (v) => Number(v).toFixed(dec) };
+  }
+
+  // energy (kWh): สเกลสมมาตรตามช่วงพลังงานสะสมจริง
+  if (safeMax <= 1.2) {
+    const steps = [0.20, 0.50, 1.00, 1.20, 1.50];
+    const max = steps.find(s => s >= Math.max(0.20, safeMax * 1.12)) || 1.50;
+    return { min: 0, max, fmt: (v) => Number(v).toFixed(2) };
+  }
+  const span = Math.max(0.20, (safeMax - safeMin) * 1.3);
+  const halfSteps = [0.10, 0.20, 0.25, 0.50, 1.0, 2.0, 5.0, 10, 20, 50, 100, 250, 500, 1000];
+  const half = halfSteps.find(h => h * 2 >= span) || Math.ceil(span / 2);
+  const min = Math.max(0, Math.floor((safeMin - half * 0.15) / half) * half);
+  const max = min + half * 2;
+  const dec = max < 10 ? 2 : (max < 100 ? 1 : 0);
+  return { min, max, fmt: (v) => Number(v).toFixed(dec) };
 }
 
 window.selectChartPoint = function(badgeId, badgeClass, dateStr, valStr, unit) {
@@ -865,70 +925,65 @@ function renderSingleSplineChart({
 
   const now = Date.now();
   let windowDuration = 24 * 3600 * 1000;
-  let bucketMs = 20 * 60 * 1000; // 24 ชม.: รวมกลุ่มทุก 20 นาที (สูงสุด ~72 จุด)
+  let bucketMs = 5 * 60 * 1000; // 24 ชม.: ความละเอียดทุก 5 นาที (ไม่กดทับค่าพีค!)
   if (currentChartRange === '7d') {
     windowDuration = 7 * 24 * 3600 * 1000;
-    bucketMs = 2 * 3600 * 1000; // 7 วัน: รวมกลุ่มทุก 2 ชม. (สูงสุด ~84 จุด)
+    bucketMs = 60 * 60 * 1000; // 7 วัน: ทุก 1 ชม.
   } else if (currentChartRange === '30d') {
     windowDuration = 30 * 24 * 3600 * 1000;
-    bucketMs = 8 * 3600 * 1000; // 30 วัน: รวมกลุ่มทุก 8 ชม. (สูงสุด ~90 จุด)
+    bucketMs = 4 * 3600 * 1000; // 30 วัน: ทุก 4 ชม.
   }
   const windowStart = now - windowDuration;
 
   const rawInWindow = (Array.isArray(series) ? series : [])
-    .filter(s => s && s.time && s.val !== null && s.val !== undefined && s.time >= windowStart && s.time <= now)
+    .filter(s => s && s.time && s.val !== null && s.val !== undefined && Number.isFinite(Number(s.val)) && s.time >= windowStart && s.time <= now + 60000)
+    .map(s => ({ time: Number(s.time), val: Number(s.val) }))
     .sort((a, b) => a.time - b.time);
 
-  // Resample/Bucket ข้อมูลตามช่วงเวลาที่เลือก เพื่อให้เส้นกราฟสมดุลและแสดงตรงสเกลเวลาจริง
+  // เชื่อมค่าปัจจุบัน (Live Telemetry) เข้าเป็นจุดขวาสุดของกราฟเสมอ เพื่อให้เส้นกราฟและแกน Y ตรงกับตัวเลข "ปัจจุบัน" 100%
+  const hasLiveVal = isOnline && currentVal !== null && currentVal !== undefined && Number.isFinite(Number(currentVal));
+  if (hasLiveVal) {
+    rawInWindow.push({ time: now, val: Number(currentVal), isLive: true });
+  }
+
+  // จัดกลุ่มตามเวลา โดยรักษาค่าสูงสุด (Peak) สำหรับ Power/Current/Energy และใช้ค่าจริงล่าสุดสำหรับจุดขวาสุด
   const bucketMap = new Map();
   for (const s of rawInWindow) {
-    const key = Math.floor(s.time / bucketMs);
+    const key = s.isLive ? 'LIVE_NOW' : String(Math.floor(s.time / bucketMs));
     const prev = bucketMap.get(key);
     if (!prev) {
-      bucketMap.set(key, { time: s.time, sum: Number(s.val), max: Number(s.val), count: 1 });
+      bucketMap.set(key, { time: s.time, sum: s.val, max: s.val, lastVal: s.val, count: 1, isLive: Boolean(s.isLive) });
     } else {
-      prev.time = Math.max(prev.time, s.time);
-      prev.sum += Number(s.val);
-      prev.max = Math.max(prev.max, Number(s.val));
+      if (s.time >= prev.time) {
+        prev.time = s.time;
+        prev.lastVal = s.val;
+      }
+      prev.sum += s.val;
+      prev.max = Math.max(prev.max, s.val);
       prev.count += 1;
+      if (s.isLive) prev.isLive = true;
     }
   }
+
   const inWindow = Array.from(bucketMap.values())
     .sort((a, b) => a.time - b.time)
-    .map(b => ({
-      time: b.time,
-      val: metricType === 'energy' ? b.max : (b.sum / b.count)
-    }));
+    .map(b => {
+      let val = b.sum / b.count;
+      if (b.isLive) val = b.lastVal;
+      else if (metricType === 'power' || metricType === 'current' || metricType === 'energy') val = b.max;
+      return { time: b.time, val, isLive: b.isLive };
+    });
 
   const xMin = 46, plotW = 300, yBotLine = 80, plotH = 60;
-
-  // สำหรับ 24 ชม. แสดงเต็มกรอบ 24 ชม. | สำหรับ 7 วัน / 30 วัน ดันจุดข้อมูลที่มีมาชิดซ้าย (ไม่ปล่อยด้านซ้ายโล่ง) แล้วขยายเก็บสะสมไปเรื่อยๆ จนครบ 7/30 วัน
-  const actualStart = inWindow.length > 0 ? inWindow[0].time : windowStart;
-  const axisStart = currentChartRange === '24h'
-    ? windowStart
-    : Math.max(windowStart, actualStart);
-  const axisEnd = now;
-  const axisDuration = Math.max(60 * 1000, axisEnd - axisStart);
-
-  // แสดงแกนเวลา X 5 จุดตามช่วงเวลาจริง
-  if (axisEl) {
-    const tickFractions = [0, 0.25, 0.5, 0.75, 1];
-    const spanHours = axisDuration / (3600 * 1000);
-    axisEl.innerHTML = tickFractions.map(frac => {
-      const tx = xMin + frac * plotW;
-      const d = new Date(axisStart + frac * axisDuration);
-      const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      const txt = currentChartRange === '24h'
-        ? hm
-        : (spanHours <= 36 ? `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${hm}` : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]}`);
-      return `<text x="${tx.toFixed(1)}" y="108" text-anchor="middle" class="chart-x-label">${txt}</text>`;
-    }).join('');
-  }
 
   if (inWindow.length === 0) {
     if (areaEl) areaEl.setAttribute('d', '');
     if (lineEl) lineEl.setAttribute('d', '');
     if (pointsEl) pointsEl.innerHTML = '';
+    if (axisEl) axisEl.innerHTML = '';
+    if (yLabelTopEl) yLabelTopEl.textContent = '--';
+    if (yLabelMidEl) yLabelMidEl.textContent = '--';
+    if (yLabelBotEl) yLabelBotEl.textContent = '--';
     if (emptyEl) {
       emptyEl.style.display = 'flex';
       const rangeText = currentChartRange === '7d' ? '7 วัน' : currentChartRange === '30d' ? '30 วัน' : '24 ชม.';
@@ -942,33 +997,49 @@ function renderSingleSplineChart({
   }
 
   if (emptyEl) emptyEl.style.display = 'none';
-  const latestVal = currentVal !== null && currentVal !== undefined ? Number(currentVal) : inWindow[inWindow.length - 1].val;
+  const latestVal = hasLiveVal ? Number(currentVal) : inWindow[inWindow.length - 1].val;
   if (badgeEl) {
     badgeEl.className = `chart-card-badge ${badgeClass}`;
     badgeEl.textContent = `ปัจจุบัน ${Number(latestVal).toFixed(decimals)} ${unit}`;
   }
 
+  // ดันกราฟชิดซ้ายจากจุดเริ่มมีข้อมูลจริง (ไม่ปล่อยซ้ายแหว่งลอยกลางอากาศ) และขยายออกจนเต็ม 24 ชม. / 7 วัน / 30 วัน เมื่อข้อมูลสะสมครบ
+  const actualStart = inWindow.length >= 2 ? inWindow[0].time : (now - 3600 * 1000);
+  const axisStart = Math.max(windowStart, actualStart);
+  const axisEnd = now;
+  const axisDuration = Math.max(60 * 1000, axisEnd - axisStart);
+
+  if (axisEl) {
+    const tickFractions = [0, 0.25, 0.5, 0.75, 1];
+    const spanHours = axisDuration / (3600 * 1000);
+    axisEl.innerHTML = tickFractions.map((frac, idx) => {
+      const tx = xMin + frac * plotW;
+      const anchor = idx === 0 ? 'start' : (idx === 4 ? 'end' : 'middle');
+      const d = new Date(axisStart + frac * axisDuration);
+      const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const txt = currentChartRange === '24h'
+        ? hm
+        : (spanHours <= 36 ? `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${hm}` : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]}`);
+      return `<text x="${tx.toFixed(1)}" y="108" text-anchor="${anchor}" class="chart-x-label">${txt}</text>`;
+    }).join('');
+  }
+
   const vals = inWindow.map(s => Number(s.val));
   const rawMin = Math.min(...vals);
   const rawMax = Math.max(...vals);
+  const yScale = computeNiceYScale(rawMin, rawMax, metricType);
+  const scaleMin = yScale.min;
+  const scaleMax = yScale.max;
+  const scaleMid = (scaleMax + scaleMin) / 2;
 
-  let scaleMin = Math.floor(rawMin * 0.9);
-  let scaleMax = Math.ceil(rawMax * 1.1);
-  if (metricType === 'voltage') {
-    scaleMin = Math.min(200, Math.floor(rawMin / 5) * 5);
-    scaleMax = Math.max(250, Math.ceil(rawMax / 5) * 5);
-  }
-  if (scaleMax <= scaleMin) scaleMax = scaleMin + 1;
+  if (yLabelTopEl) yLabelTopEl.textContent = yScale.fmt(scaleMax);
+  if (yLabelMidEl) yLabelMidEl.textContent = yScale.fmt(scaleMid);
+  if (yLabelBotEl) yLabelBotEl.textContent = yScale.fmt(scaleMin);
 
-  if (yLabelTopEl) yLabelTopEl.textContent = scaleMax.toFixed(decimals === 3 ? 2 : 0);
-  if (yLabelMidEl) yLabelMidEl.textContent = ((scaleMax + scaleMin) / 2).toFixed(decimals === 3 ? 2 : 0);
-  if (yLabelBotEl) yLabelBotEl.textContent = scaleMin.toFixed(decimals === 3 ? 2 : 0);
-
-  // วางตำแหน่งจุดกราฟตามสเกลเวลาจริง (24 ชม. เต็มกรอบ / 7 วัน & 30 วัน ชิดซ้ายแล้วเก็บสะสมต่อ)
   const pts = inWindow.map(item => {
     const timeRatio = Math.max(0, Math.min(1, (item.time - axisStart) / axisDuration));
     const x = xMin + timeRatio * plotW;
-    const ratio = (Number(item.val) - scaleMin) / (scaleMax - scaleMin);
+    const ratio = (Number(item.val) - scaleMin) / ((scaleMax - scaleMin) || 1);
     const y = yBotLine - Math.max(0, Math.min(1, ratio)) * plotH;
     return { x, y, item };
   });
@@ -979,15 +1050,30 @@ function renderSingleSplineChart({
     areaEl.setAttribute('d', `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${yBotLine} L ${pts[0].x.toFixed(1)} ${yBotLine} Z`);
   }
 
+  // วาดจุดกลมโดยเว้นระยะห่างตามพิกเซลจริง (>= 32px) ไม่ให้จุดซ้อนทับกันเป็นก้อน และเน้นจุดปัจจุบันขวาสุดเสมอ
   if (pointsEl) {
-    const step = Math.max(1, Math.floor(pts.length / 8));
-    pointsEl.innerHTML = pts.filter((_, i) => i % step === 0 || i === pts.length - 1).map(p => {
+    const picked = [];
+    let lastDotX = -999;
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (pts[i].x - lastDotX >= 32) {
+        if (pts[pts.length - 1].x - pts[i].x >= 14) {
+          picked.push(pts[i]);
+          lastDotX = pts[i].x;
+        }
+      }
+    }
+    picked.push(pts[pts.length - 1]); // จุดขวาสุด (ค่าปัจจุบัน) แสดงเสมอ
+
+    pointsEl.innerHTML = picked.map((p, idx) => {
+      const isLast = idx === picked.length - 1;
       const d = new Date(p.item.time);
       const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       const label = currentChartRange === '24h'
         ? hm
         : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${hm}`;
-      return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" class="chart-point" onclick="selectChartPoint('${badgeId}', '${badgeClass}', '${label}', '${Number(p.item.val).toFixed(decimals)}', '${unit}')"></circle>`;
+      const r = isLast ? '4' : '3.2';
+      const cls = `chart-point ${badgeClass}${isLast ? ' live' : ''}`;
+      return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" class="${cls}" onclick="selectChartPoint('${badgeId}', '${badgeClass}', '${label}', '${Number(p.item.val).toFixed(decimals)}', '${unit}')"></circle>`;
     }).join('');
   }
 }
@@ -1370,8 +1456,12 @@ function updateEsp32UI(data, opts = {}) {
   }
 
   window.latestEsp32Data = data;
-  if (!opts.fromSSE && window.renderAllEsp32Charts) {
-    window.renderAllEsp32Charts(data.history || [], esp32Online, t);
+  if (window.renderAllEsp32Charts) {
+    const nowRender = Date.now();
+    if (!opts.fromSSE || !window._lastSseChartMs || (nowRender - window._lastSseChartMs >= 1500)) {
+      window._lastSseChartMs = nowRender;
+      window.renderAllEsp32Charts(data.history || [], esp32Online, t);
+    }
   }
 }
 

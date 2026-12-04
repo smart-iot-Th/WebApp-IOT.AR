@@ -234,17 +234,30 @@
   background: rgba(241, 245, 249, 0.65);
 }
 
+.chart-grid-line {
+  stroke: rgba(148, 163, 184, 0.16);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
 .chart-point {
   fill: var(--bg-card);
   stroke: var(--primary);
   stroke-width: 2;
   cursor: pointer;
+  transition: r 0.15s ease;
 }
+.chart-point.power { stroke: #ef4444; }
+.chart-point.volt { stroke: #f59e0b; }
+.chart-point.curr { stroke: #38bdf8; }
+.chart-point.energy { stroke: #10b981; }
+.chart-point.live { stroke-width: 2.5; }
 
 .chart-x-label,
 .chart-y-label {
-  fill: var(--text-muted);
-  font-size: 9px;
+  fill: #94a3b8;
+  font-size: 9.5px;
+  font-weight: 500;
   font-family: 'Outfit', sans-serif;
 }
 
