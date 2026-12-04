@@ -892,9 +892,12 @@ function computeNiceYScale(rawMin, rawMax, metricType) {
     return { min: 0, max, fmt: (v) => Number(v).toFixed(2) };
   }
   const span = Math.max(0.20, (safeMax - safeMin) * 1.3);
-  const halfSteps = [0.10, 0.20, 0.25, 0.50, 1.0, 2.0, 5.0, 10, 20, 50, 100, 250, 500, 1000];
-  const half = halfSteps.find(h => h * 2 >= span) || Math.ceil(span / 2);
-  const min = Math.max(0, Math.floor((safeMin - half * 0.15) / half) * half);
+  const halfSteps = [0.10, 0.20, 0.25, 0.50, 1.0, 2.0, 5.0, 10, 20, 25, 50, 100, 250, 500, 1000, 5000, 50000];
+  const half = halfSteps.find(h => {
+    const lo = Math.max(0, Math.floor((safeMin - h * 0.1) / h) * h);
+    return (lo + h * 2) >= (safeMax + h * 0.08);
+  }) || Math.ceil(span);
+  const min = Math.max(0, Math.floor((safeMin - half * 0.1) / half) * half);
   const max = min + half * 2;
   const needsTwoDec = Math.abs((half * 10) - Math.round(half * 10)) > 0.001;
   const dec = (max < 10 || needsTwoDec) ? 2 : (max < 100 ? 1 : 0);
