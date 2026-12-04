@@ -27,9 +27,9 @@
     href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
     rel="stylesheet">
 
-  <link rel="stylesheet" href="css/style.css?v=6.6">
-  <link rel="stylesheet" href="css/components.css?v=6.6">
-  <link rel="stylesheet" href="css/power-ui.css?v=6.6">
+  <link rel="stylesheet" href="css/style.css?v=6.7">
+  <link rel="stylesheet" href="css/components.css?v=6.7">
+  <link rel="stylesheet" href="css/power-ui.css?v=6.7">
 </head>
 
 <body>
@@ -475,45 +475,28 @@
 
       <!-- ============ TAB 4: NOTIFICATIONS ============ -->
       <section class="tab-panel" id="tab-notif">
-        <header class="page-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <header class="notif-page-header">
           <div>
-            <h1 class="page-title" style="margin: 0;">แจ้งเตือนความปลอดภัย</h1>
-            <span class="notif-unread-badge" id="notifUnreadBadgeText">อ่านครบทั้งหมดแล้ว</span>
+            <h1 class="page-title" style="margin: 0;">การแจ้งเตือน</h1>
+            <p class="notif-summary-sub" id="notifUnreadBadgeText">อ่านครบทั้งหมดแล้ว</p>
           </div>
-          <div style="display: flex; gap: 8px;">
-            <button type="button" class="btn-notif-action" onclick="markAllNotifsAsRead()" title="อ่านทั้งหมด">✓ อ่านทั้งหมด</button>
-            <button type="button" class="btn-notif-action danger" onclick="clearAllNotifs()" title="ล้างประวัติ">🗑️ ล้าง</button>
+          <div class="notif-header-actions">
+            <button type="button" class="btn-notif-ghost" onclick="markAllNotifsAsRead()" title="ทำเครื่องหมายว่าอ่านแล้วทั้งหมด">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span>อ่านทั้งหมด</span>
+            </button>
+            <button type="button" class="btn-notif-ghost subtle-danger" onclick="clearAllNotifs()" title="ล้างประวัติการแจ้งเตือนทั้งหมด">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+              <span>ล้างประวัติ</span>
+            </button>
           </div>
         </header>
 
-        <div class="device-notif-bar" id="deviceNotifBar">
-          <div class="device-notif-top">
-            <div class="device-notif-info">
-              <div class="device-notif-icon">🔔</div>
-              <div>
-                <div class="device-notif-title">แจ้งเตือนหน้าจอล็อค &amp; เสียงเตือน</div>
-                <div class="notif-status-pill offline" id="notifSystemStatusBadge">
-                  <span class="notif-status-dot"></span>
-                  <span id="notifStatusText">เครื่องนี้ยังไม่เปิดรับ</span>
-                </div>
-              </div>
-            </div>
-            <button type="button" class="btn-push-toggle" id="btnTogglePushAlert" onclick="togglePushAlert()">
-              🔔 เปิดรับแจ้งเตือนบนเครื่องนี้
-            </button>
-          </div>
-
-          <div class="ios-push-notice-card" id="iosPushNoticeCard" style="display: none;">
-            <strong>📱 สำหรับผู้ใช้ iPhone / iPad (iOS):</strong>
-            <p>กรุณากดปุ่ม <b>แชร์ (Share)</b> แล้วเลือก <b>"เพิ่มไปยังหน้าจอโฮม"</b> จากนั้นเปิดแอปจากหน้าจอโฮมเพื่อรับแจ้งเตือนแม้ล็อคหน้าจอ</p>
-          </div>
-        </div>
-
-        <div class="notif-filters">
-          <button type="button" class="filter-pill active" id="btnFilterAll" onclick="filterNotifs('all')">ทั้งหมด</button>
-          <button type="button" class="filter-pill" id="btnFilterWarn" onclick="filterNotifs('warning')">เตือนไฟฟ้า</button>
-          <button type="button" class="filter-pill" id="btnFilterSys" onclick="filterNotifs('system')">ระบบ</button>
-          <button type="button" class="filter-pill" id="btnFilterMsg" onclick="filterNotifs('message')">ข้อความ</button>
+        <div class="range-selector notif-segment-bar">
+          <button type="button" class="range-btn filter-pill active" id="btnFilterAll" onclick="filterNotifs('all')">ทั้งหมด</button>
+          <button type="button" class="range-btn filter-pill" id="btnFilterWarn" onclick="filterNotifs('warning')">เตือนไฟฟ้า</button>
+          <button type="button" class="range-btn filter-pill" id="btnFilterSys" onclick="filterNotifs('system')">ระบบ</button>
+          <button type="button" class="range-btn filter-pill" id="btnFilterMsg" onclick="filterNotifs('message')">ข้อความ</button>
         </div>
 
         <div class="notif-list" id="notifListContainer"></div>
@@ -525,6 +508,33 @@
           <header class="page-header">
             <h1 class="page-title">ตั้งค่าระบบไฟฟ้า</h1>
           </header>
+
+          <h2 class="section-title">การแจ้งเตือนบนอุปกรณ์นี้</h2>
+          <div class="settings-card" id="deviceNotifBar" style="margin-bottom: 18px;">
+            <div class="settings-row settings-notif-row" onclick="togglePushAlert()">
+              <div class="settings-row-left">
+                <div class="settings-icon-box" style="color: var(--primary);">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                  </svg>
+                </div>
+                <div>
+                  <div class="settings-title">แจ้งเตือนหน้าจอล็อค &amp; เสียงเตือน</div>
+                  <div class="settings-sub settings-notif-sub">
+                    <span class="notif-status-dot-inline offline" id="notifSystemStatusBadge"></span>
+                    <span id="notifStatusText">เครื่องนี้ยังไม่เปิดรับ</span>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="settings-push-pill" id="btnTogglePushAlert" onclick="event.stopPropagation(); togglePushAlert()">
+                เปิดรับ
+              </button>
+            </div>
+            <div class="ios-push-notice-card" id="iosPushNoticeCard" style="display: none; margin: 0 14px 14px;">
+              <strong>สำหรับ iPhone / iPad:</strong> กดปุ่ม <b>แชร์</b> แล้วเลือก <b>"เพิ่มไปยังหน้าจอโฮม"</b> เพื่อรับแจ้งเตือนขณะล็อคหน้าจอ
+            </div>
+          </div>
 
           <h2 class="section-title">เกณฑ์ความปลอดภัยไฟฟ้า (Safety Thresholds)</h2>
           <div class="settings-card">
@@ -947,8 +957,8 @@
   <script src="js/storage.js?v=6.2"></script>
   <script src="js/pwa.js?v=6.2"></script>
   <script src="js/firebase-sync.js?v=6.2"></script>
-  <script src="js/notification.js?v=6.6"></script>
-  <script src="js/app.js?v=6.6"></script>
+  <script src="js/notification.js?v=6.7"></script>
+  <script src="js/app.js?v=6.7"></script>
 </body>
 
 </html>

@@ -335,15 +335,11 @@
       const unreadTextEl = document.getElementById('notifUnreadBadgeText');
       if (unreadTextEl) {
         if (unreadCount > 0) {
-          unreadTextEl.textContent = `ยังไม่อ่าน ${unreadCount} รายการ`;
-          unreadTextEl.style.background = 'rgba(239, 68, 68, 0.12)';
-          unreadTextEl.style.color = '#ef4444';
-          unreadTextEl.style.borderColor = 'rgba(239, 68, 68, 0.25)';
+          unreadTextEl.textContent = `ยังไม่ได้อ่าน ${unreadCount} รายการ`;
+          unreadTextEl.classList.add('has-unread');
         } else {
-          unreadTextEl.textContent = 'อ่านครบทั้งหมดแล้ว';
-          unreadTextEl.style.background = 'rgba(16, 185, 129, 0.12)';
-          unreadTextEl.style.color = '#059669';
-          unreadTextEl.style.borderColor = 'rgba(16, 185, 129, 0.25)';
+          unreadTextEl.textContent = 'อ่านครบทุกรายการแล้ว';
+          unreadTextEl.classList.remove('has-unread');
         }
       }
     },
@@ -358,16 +354,23 @@
         : list.filter(item => item.type === currentFilter);
 
       if (filtered.length === 0) {
+        const emptyTitle = currentFilter === 'warning'
+          ? 'ไม่มีรายการเตือนไฟฟ้า'
+          : currentFilter === 'system'
+            ? 'ไม่มีบันทึกเหตุการณ์ระบบ'
+            : currentFilter === 'message'
+              ? 'ไม่มีข้อความแจ้งเตือน'
+              : 'ยังไม่มีรายการแจ้งเตือน';
         container.innerHTML = `
-          <div style="text-align: center; padding: 48px 16px; color: var(--text-muted);">
-            <div style="width: 56px; height: 56px; border-radius: 50%; background: var(--bg-card); border: 1px solid var(--border-card); display: flex; align-items: center; justify-content: center; margin: 0 auto 12px auto; color: var(--text-muted); opacity: 0.7;">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <div class="notif-empty-box">
+            <div class="notif-empty-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
               </svg>
             </div>
-            <div style="font-weight: 600; font-size: 0.95rem; color: var(--text-title); margin-bottom: 4px;">ไม่มีประวัติการแจ้งเตือน</div>
-            <div style="font-size: 0.8rem;">ระบบจะบันทึกประวัติอัตโนมัติเมื่อเกิดเหตุการณ์หรือรับข้อความแจ้งเตือน</div>
+            <div class="notif-empty-title">${emptyTitle}</div>
+            <div class="notif-empty-sub">เมื่อเกิดเหตุการณ์สำคัญหรือความผิดปกติ ระบบจะแสดงรายการที่นี่อัตโนมัติ</div>
           </div>
         `;
         return;
@@ -379,15 +382,10 @@
         const timeFormatted = formatRelativeTime(item.time);
 
         let typeBadgeClass = 'warning';
-        let typeBadgeLabel = 'คำเตือน';
-        if (item.type === 'system') {
-          typeBadgeClass = 'system';
-          typeBadgeLabel = 'ระบบ';
-        } else if (item.type === 'message') {
-          typeBadgeClass = 'message';
-          typeBadgeLabel = (item.meta && item.meta.appName) ? item.meta.appName : 'ข้อความ';
-        }
+        if (item.type === 'system') typeBadgeClass = 'system';
+        else if (item.type === 'message') typeBadgeClass = 'message';
 
+        const cleanTitle = String(item.title || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\s]+/u, '').trim() || item.title;
         const cleanDesc = window.NotifyModel && window.NotifyModel.parseTargetTag
           ? window.NotifyModel.parseTargetTag(item.desc || '').cleanBody
           : (item.desc || '');
@@ -395,29 +393,23 @@
         const safeId = escapeHtml(String(item.id)).replace(/'/g, "\\'");
 
         return `
-          <div class="notif-card ${isUnread ? 'unread' : 'read'}" onclick="IoTNotification.markAsRead('${safeId}')">
-            <div class="notif-card-header">
-              <div class="notif-header-left">
-                <div class="notif-icon-circle ${typeBadgeClass}">
-                  ${iconHtml}
-                </div>
-                <div class="notif-meta">
-                  <span class="notif-type-tag ${typeBadgeClass}">${escapeHtml(typeBadgeLabel)}</span>
-                  <span class="notif-time">${timeFormatted}</span>
-                  ${!isUnread ? '<span class="notif-read-pill">อ่านแล้ว</span>' : ''}
+          <div class="notif-item-row ${isUnread ? 'unread' : 'read'}" onclick="IoTNotification.markAsRead('${safeId}')">
+            <div class="notif-item-icon ${typeBadgeClass}">
+              ${iconHtml}
+            </div>
+            <div class="notif-item-body">
+              <div class="notif-item-top">
+                <h3 class="notif-item-title">${escapeHtml(cleanTitle)}</h3>
+                <div class="notif-item-meta">
+                  ${isUnread ? '<span class="notif-item-dot" title="ยังไม่อ่าน"></span>' : ''}
+                  <span class="notif-item-time">${timeFormatted}</span>
                 </div>
               </div>
-              <button class="notif-delete-btn" type="button" onclick="event.stopPropagation(); IoTNotification.deleteItem('${safeId}')" title="ลบข้อความนี้">
-                ลบ
-              </button>
+              <p class="notif-item-desc">${escapeHtml(cleanDesc)}</p>
             </div>
-
-            <div class="notif-title-row">
-              <h3 class="notif-title">${escapeHtml(item.title)}</h3>
-              ${isUnread ? '<span class="notif-unread-dot" title="ยังไม่ได้อ่าน"></span>' : ''}
-            </div>
-
-            <p class="notif-desc">${escapeHtml(cleanDesc)}</p>
+            <button class="notif-item-del" type="button" onclick="event.stopPropagation(); IoTNotification.deleteItem('${safeId}')" aria-label="ลบรายการนี้" title="ลบรายการนี้">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
           </div>
         `;
       }).join('');
@@ -651,21 +643,21 @@
 
       if (statusPill && statusText) {
         if (subscribed) {
-          statusPill.className = 'notif-status-pill online';
-          statusText.textContent = 'เครื่องนี้เปิดรับแล้ว ✅';
+          statusPill.className = 'notif-status-dot-inline online';
+          statusText.textContent = 'เปิดรับการแจ้งเตือนบนเครื่องนี้แล้ว';
         } else {
-          statusPill.className = 'notif-status-pill offline';
-          statusText.textContent = 'เครื่องนี้ยังไม่เปิดรับ';
+          statusPill.className = 'notif-status-dot-inline offline';
+          statusText.textContent = 'ยังไม่ได้เปิดรับแจ้งเตือนบนเครื่องนี้';
         }
       }
 
       if (toggleBtn) {
         if (subscribed) {
-          toggleBtn.textContent = '🔕 ปิดรับแจ้งเตือนบนเครื่องนี้';
-          toggleBtn.className = 'btn-push-toggle active';
+          toggleBtn.textContent = 'เปิดอยู่';
+          toggleBtn.className = 'settings-push-pill active';
         } else {
-          toggleBtn.textContent = '🔔 เปิดรับแจ้งเตือนบนเครื่องนี้';
-          toggleBtn.className = 'btn-push-toggle';
+          toggleBtn.textContent = 'เปิดรับ';
+          toggleBtn.className = 'settings-push-pill';
         }
       }
     },
