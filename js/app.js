@@ -902,15 +902,25 @@ function renderSingleSplineChart({
 
   const xMin = 46, plotW = 300, yBotLine = 80, plotH = 60;
 
-  // แสดงแกนเวลา X ให้เต็มกรอบเวลาจริงเสมอ (ครบ 24 ชม. / 7 วัน / 30 วัน ตามแท็บที่เลือก)
+  // สำหรับ 24 ชม. แสดงเต็มกรอบ 24 ชม. | สำหรับ 7 วัน / 30 วัน ดันจุดข้อมูลที่มีมาชิดซ้าย (ไม่ปล่อยด้านซ้ายโล่ง) แล้วขยายเก็บสะสมไปเรื่อยๆ จนครบ 7/30 วัน
+  const actualStart = inWindow.length > 0 ? inWindow[0].time : windowStart;
+  const axisStart = currentChartRange === '24h'
+    ? windowStart
+    : Math.max(windowStart, actualStart);
+  const axisEnd = now;
+  const axisDuration = Math.max(60 * 1000, axisEnd - axisStart);
+
+  // แสดงแกนเวลา X 5 จุดตามช่วงเวลาจริง
   if (axisEl) {
     const tickFractions = [0, 0.25, 0.5, 0.75, 1];
+    const spanHours = axisDuration / (3600 * 1000);
     axisEl.innerHTML = tickFractions.map(frac => {
       const tx = xMin + frac * plotW;
-      const d = new Date(windowStart + frac * windowDuration);
+      const d = new Date(axisStart + frac * axisDuration);
+      const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       const txt = currentChartRange === '24h'
-        ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-        : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]}`;
+        ? hm
+        : (spanHours <= 36 ? `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${hm}` : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]}`);
       return `<text x="${tx.toFixed(1)}" y="108" text-anchor="middle" class="chart-x-label">${txt}</text>`;
     }).join('');
   }
@@ -954,9 +964,9 @@ function renderSingleSplineChart({
   if (yLabelMidEl) yLabelMidEl.textContent = ((scaleMax + scaleMin) / 2).toFixed(decimals === 3 ? 2 : 0);
   if (yLabelBotEl) yLabelBotEl.textContent = scaleMin.toFixed(decimals === 3 ? 2 : 0);
 
-  // วางตำแหน่งจุดกราฟตามเวลาจริงบนสเกลเต็ม 24 ชม. / 7 วัน / 30 วัน (ไม่ยืดข้อมูลไม่กี่ชั่วโมงเต็มจอ)
+  // วางตำแหน่งจุดกราฟตามสเกลเวลาจริง (24 ชม. เต็มกรอบ / 7 วัน & 30 วัน ชิดซ้ายแล้วเก็บสะสมต่อ)
   const pts = inWindow.map(item => {
-    const timeRatio = Math.max(0, Math.min(1, (item.time - windowStart) / windowDuration));
+    const timeRatio = Math.max(0, Math.min(1, (item.time - axisStart) / axisDuration));
     const x = xMin + timeRatio * plotW;
     const ratio = (Number(item.val) - scaleMin) / (scaleMax - scaleMin);
     const y = yBotLine - Math.max(0, Math.min(1, ratio)) * plotH;

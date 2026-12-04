@@ -1195,7 +1195,7 @@ function startS3LocalServerSync() {
           lastChecked: Date.now()
         };
 
-        const rRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/recent?limit=120`, {
+        const rRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/recent?limit=500`, {
           headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
           cache: 'no-store'
         });
@@ -1203,16 +1203,15 @@ function startS3LocalServerSync() {
           const rData = await rRes.json();
           if (Array.isArray(rData.records) && rData.records.length > 0) {
             const db = readDb();
-            const existingMap = new Map((db.history || []).map(p => [Math.floor(p.time / 10000), p]));
+            const merged = [...(db.history || [])];
             let added = 0;
 
             for (const rec of rData.records) {
               if (!rec || !rec.ts || !rec.data) continue;
               const tsMs = rec.ts > 1e12 ? rec.ts : rec.ts * 1000;
-              const bucket = Math.floor(tsMs / 10000);
               const hasRealPzem = rec.data.voltage !== undefined && (Number(rec.data.voltage) > 0 || rec.data.pzem_valid === true) && isPzemReadingSane(rec.data);
-              if (!existingMap.has(bucket) && hasRealPzem) {
-                existingMap.set(bucket, {
+              if (hasRealPzem) {
+                merged.push({
                   time: tsMs,
                   voltage: Number(rec.data.voltage || 0),
                   current: Number(rec.data.current || 0),
@@ -1226,12 +1225,74 @@ function startS3LocalServerSync() {
             }
 
             if (added > 0) {
-              db.history = Array.from(existingMap.values())
-                .sort((a, b) => a.time - b.time)
-                .slice(-1500);
+              db.history = compactHistoryMultiRes(merged, Date.now());
               writeDb(db);
             }
           }
+        }
+
+        // ดึงข้อมูลย้อนหลังระยะยาว (7 วัน / 30 วัน) จากไฟล์ LittleFS (.ndjson) ในบอร์ด ESP32-S3 อัตโนมัติทุก 10 นาที
+        if (!liveS3Status._lastFileBackfill || (Date.now() - liveS3Status._lastFileBackfill >= 10 * 60 * 1000)) {
+          liveS3Status._lastFileBackfill = Date.now();
+          try {
+            const fRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/files`, {
+              headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
+              cache: 'no-store'
+            });
+            if (fRes.ok) {
+              const fJson = await fRes.json();
+              const files = Array.isArray(fJson.files) ? fJson.files : (Array.isArray(fJson) ? fJson : []);
+              const ndjsonFiles = files
+                .map(f => typeof f === 'string' ? f : (f.name || f.file || ''))
+                .filter(name => name.endsWith('.ndjson') && !name.includes('unsynced'))
+                .sort()
+                .slice(-2); // ดึง 2 เดือนล่าสุด (ครอบคลุมเต็ม 30 วัน)
+
+              if (ndjsonFiles.length > 0) {
+                const db = readDb();
+                const merged = [...(db.history || [])];
+                let imported = 0;
+
+                for (const fname of ndjsonFiles) {
+                  const expRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/export?file=${encodeURIComponent(fname)}`, {
+                    headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
+                    cache: 'no-store'
+                  });
+                  if (!expRes.ok) continue;
+                  const text = await expRes.text();
+                  const lines = text.split('\n');
+                  for (const line of lines) {
+                    if (!line || line[0] !== '{') continue;
+                    try {
+                      const rec = JSON.parse(line);
+                      if (!rec || !rec.ts || !rec.data) continue;
+                      const tsMs = rec.ts > 1e12 ? rec.ts : rec.ts * 1000;
+                      const hasRealPzem = rec.data.voltage !== undefined && (Number(rec.data.voltage) > 0 || rec.data.pzem_valid === true) && isPzemReadingSane(rec.data);
+                      if (hasRealPzem) {
+                        merged.push({
+                          time: tsMs,
+                          voltage: Number(rec.data.voltage || 0),
+                          current: Number(rec.data.current || 0),
+                          power: Number(rec.data.power || 0),
+                          energy: Number(rec.data.energy || 0),
+                          frequency: Number(rec.data.frequency || 0),
+                          pf: Number(rec.data.pf || 0)
+                        });
+                        imported++;
+                      }
+                    } catch (_) {}
+                  }
+                }
+
+                if (imported > 0) {
+                  db.history = compactHistoryMultiRes(merged, Date.now());
+                  writeDb(db);
+                  broadcastStateUpdate(db);
+                  console.log(`[ESP32-S3 Backfill] ✅ นำเข้าข้อมูลย้อนหลังจาก LittleFS (${ndjsonFiles.join(', ')}) จำนวน ${imported} รายการ -> คงเหลือหลังบีบอัด ${db.history.length} จุด`);
+                }
+              }
+            }
+          } catch (_) {}
         }
       } else {
         liveS3Status.online = false;
