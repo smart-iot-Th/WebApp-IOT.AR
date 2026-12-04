@@ -488,8 +488,8 @@
             powerOutageAlerted = true;
             const minsOut = Math.max(2, Math.round(persistedMs / 60000));
             this.addNotif({
-              title: '⚡ แจ้งเตือนไฟดับ! (Power Outage)',
-              desc: `ตรวจพบแรงดันไฟฟ้า 0.0 V / เซนเซอร์ PZEM ไม่ได้รับไฟ AC ต่อเนื่องประมาณ ${minsOut} นาที กรุณาตรวจสอบระบบไฟฟ้าและเบรกเกอร์`,
+              title: 'แจ้งเตือนไฟดับ',
+              desc: `แรงดัน 0.0 V ต่อเนื่อง ${minsOut} นาที กรุณาตรวจสอบระบบไฟ`,
               type: 'warning',
               meta: { metric: 'outage', val: 0 },
               sendToHub: false
@@ -503,8 +503,8 @@
           powerOutageSince = 0;
           lastAlertTimes.outage = 0;
           this.addNotif({
-            title: '✅ ไฟฟ้ากลับมาปกติแล้ว!',
-            desc: `ตรวจพบแรงดันไฟฟ้ากลับมาที่ ${v.toFixed(1)} V (${hz.toFixed(1)} Hz) ระบบจ่ายไฟกลับมาทำงานตามปกติ`,
+            title: 'ไฟฟ้ากลับมาปกติ',
+            desc: `แรงดันกลับมาที่ ${v.toFixed(1)} V (${hz.toFixed(1)} Hz)`,
             type: 'system',
             meta: { metric: 'outage_recovered', val: v },
             sendToHub: false
@@ -613,8 +613,8 @@
           await model.send({
             appId: DEFAULT_APP_ID,
             targetDeviceId: model.getDeviceId(),
-            title: '🔔 เปิดรับแจ้งเตือนหน้าจอล็อคสำเร็จ!',
-            body: `อุปกรณ์ ${devName} พร้อมรับแจ้งเตือนแม้ดับหน้าจอมือถือหรือปิดแอปแล้ว`,
+            title: 'เปิดรับแจ้งเตือนแล้ว',
+            body: `${devName} พร้อมรับแจ้งเตือน`,
             priority: 'high'
           });
         }

@@ -43,20 +43,26 @@ class NotifyEngine {
     return db.apps || [];
   }
 
-  ensureApp(appId, appName, icon = '🔔', color = '#6366f1') {
+  ensureApp(appId, appName, icon = '⚡', color = '#0ea5e9') {
     const db = readDb();
     const cleanId = (appId || 'default').trim();
     let app = db.apps.find((a) => a.appId === cleanId);
+    const preferredName = (cleanId === 'my-webapp' || cleanId === 'default' || !appName || appName === 'Web App ของฉัน' || appName === 'IoT WebApp' || appName === 'Smart Power IoT')
+      ? 'Smart Power'
+      : appName;
     if (!app) {
       app = {
         appId: cleanId,
-        name: appName || cleanId,
-        icon: icon || '📦',
-        color: color || '#6366f1',
+        name: preferredName,
+        icon: icon || '⚡',
+        color: color || '#0ea5e9',
         description: '',
         createdAt: new Date().toISOString()
       };
       db.apps.push(app);
+      writeDb(db);
+    } else if (app.name === 'Web App ของฉัน' || app.name === 'IoT WebApp' || app.name === 'Smart Power IoT') {
+      app.name = 'Smart Power';
       writeDb(db);
     }
     return app;
@@ -277,12 +283,15 @@ class NotifyEngine {
       return appMatch && userMatch;
     });
 
+    const cleanRawTitle = String(title || 'แจ้งเตือนใหม่').replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '').trim();
+    const formattedTitle = cleanRawTitle.startsWith('Smart Power') ? cleanRawTitle : `Smart Power — ${cleanRawTitle}`;
+
     const payload = JSON.stringify({
       id: messageRecord.id,
       appId: app.appId,
-      appName: app.name,
-      title: `[${app.name}] ${title}`,
-      rawTitle: title,
+      appName: 'Smart Power',
+      title: formattedTitle,
+      rawTitle: cleanRawTitle,
       body,
       icon,
       badge: './assets/icons/icon-192.png',

@@ -62,7 +62,7 @@
       this.hubUrl = defaultHub.replace(/\/$/, '');
       this.activeEngineUrl = (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_TUNNEL_URL_KEY)) || null;
       this.appId = config.appId || 'my-webapp';
-      this.appName = config.appName || 'IoT WebApp';
+      this.appName = config.appName || 'Smart Power';
       this.userId = config.userId || 'all';
       this.swPath = config.swPath || './sw.js';
       this._listeners = new Set();

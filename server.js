@@ -234,7 +234,7 @@ async function triggerSensorAlert(title, body, meta = {}, priority = 'high') {
   try {
     const result = await notifyEngine.sendNotification({
       appId: 'my-webapp',
-      appName: 'Smart Power IoT',
+      appName: 'Smart Power',
       title,
       body,
       url: './index.html?tab=notif',
@@ -274,8 +274,8 @@ function evaluateServerAlerts(telemetry, targets) {
         powerOutageAlerted = true;
         const minsOut = Math.max(2, Math.round(persistedMs / 60000));
         triggerSensorAlert(
-          '⚡ แจ้งเตือนไฟดับ! (Power Outage)',
-          `ตรวจพบแรงดันไฟฟ้า 0.0 V / เซนเซอร์ PZEM ไม่ได้รับไฟ AC ต่อเนื่องประมาณ ${minsOut} นาที กรุณาตรวจสอบระบบไฟฟ้าและเบรกเกอร์ (แจ้งเตือนซ้ำทุก 5 นาที)`,
+          'แจ้งเตือนไฟดับ',
+          `แรงดัน 0.0 V ต่อเนื่อง ${minsOut} นาที กรุณาตรวจสอบระบบไฟ`,
           { metric: 'outage', val: 0, uptimeSec },
           'high'
         );
@@ -289,8 +289,8 @@ function evaluateServerAlerts(telemetry, targets) {
       powerOutageSince = 0;
       serverAlertCooldowns.outage = 0;
       triggerSensorAlert(
-        '✅ ไฟฟ้ากลับมาปกติแล้ว!',
-        `ตรวจพบแรงดันไฟฟ้ากลับมาที่ ${v.toFixed(1)} V (${hz.toFixed(1)} Hz) ระบบจ่ายไฟกลับมาทำงานตามปกติ`,
+        'ไฟฟ้ากลับมาปกติ',
+        `แรงดันกลับมาที่ ${v.toFixed(1)} V (${hz.toFixed(1)} Hz)`,
         { metric: 'outage_recovered', val: v },
         'normal'
       );
@@ -305,16 +305,16 @@ function evaluateServerAlerts(telemetry, targets) {
     if (v > activeTargets.voltageMax) {
       serverAlertCooldowns.voltage = now;
       triggerSensorAlert(
-        '⚡ แรงดันไฟฟ้าสูงเกินกำหนด!',
-        `แรงดันไฟฟ้าปัจจุบัน ${v.toFixed(1)} V สูงกว่าเกณฑ์ความปลอดภัย (${activeTargets.voltageMin} - ${activeTargets.voltageMax} V)`,
+        'แรงดันไฟสูงเกินเกณฑ์',
+        `แรงดัน ${v.toFixed(1)} V (เกณฑ์ ${activeTargets.voltageMin}–${activeTargets.voltageMax} V)`,
         { metric: 'voltage', val: v },
         'high'
       );
     } else if (v > 0 && v < activeTargets.voltageMin) {
       serverAlertCooldowns.voltage = now;
       triggerSensorAlert(
-        '⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!',
-        `แรงดันไฟฟ้าปัจจุบัน ${v.toFixed(1)} V ต่ำกว่าเกณฑ์ความปลอดภัย (${activeTargets.voltageMin} - ${activeTargets.voltageMax} V)`,
+        'แรงดันไฟตก',
+        `แรงดัน ${v.toFixed(1)} V (เกณฑ์ ${activeTargets.voltageMin}–${activeTargets.voltageMax} V)`,
         { metric: 'voltage', val: v },
         'high'
       );
@@ -324,8 +324,8 @@ function evaluateServerAlerts(telemetry, targets) {
   if (now - serverAlertCooldowns.current > ALERT_COOLDOWN_MS && a > activeTargets.currentMax) {
     serverAlertCooldowns.current = now;
     triggerSensorAlert(
-      '🔥 กระแสไฟฟ้าเกินพิกัด!',
-      `กระแสไฟฟ้าปัจจุบัน ${a.toFixed(3)} A สูงกว่าเกณฑ์สูงสุด (≤ ${activeTargets.currentMax} A) ควรตรวจสอบโหลด`,
+      'กระแสไฟเกินพิกัด',
+      `กระแส ${a.toFixed(2)} A (สูงสุด ${activeTargets.currentMax} A)`,
       { metric: 'current', val: a },
       'high'
     );
@@ -334,8 +334,8 @@ function evaluateServerAlerts(telemetry, targets) {
   if (now - serverAlertCooldowns.power > ALERT_COOLDOWN_MS && w > activeTargets.powerMax) {
     serverAlertCooldowns.power = now;
     triggerSensorAlert(
-      '🚨 กำลังไฟฟ้าเกินโหลด (Overload)!',
-      `กำลังไฟฟ้าใช้งาน ${w.toFixed(1)} W เกินพิกัดที่ตั้งไว้ (≤ ${activeTargets.powerMax} W) แนะนำปิดอุปกรณ์บางส่วน`,
+      'กำลังไฟเกินโหลด',
+      `กำลังไฟ ${w.toFixed(0)} W (สูงสุด ${activeTargets.powerMax} W)`,
       { metric: 'power', val: w },
       'high'
     );
@@ -345,8 +345,8 @@ function evaluateServerAlerts(telemetry, targets) {
     if (hz < activeTargets.freqMin || hz > activeTargets.freqMax) {
       serverAlertCooldowns.frequency = now;
       triggerSensorAlert(
-        '〰️ ความถี่ไฟฟ้าผิดปกติ!',
-        `ความถี่ไฟฟ้าปัจจุบัน ${hz.toFixed(1)} Hz อยู่นอกช่วงมาตรฐาน (${activeTargets.freqMin} - ${activeTargets.freqMax} Hz)`,
+        'ความถี่ไฟผิดปกติ',
+        `ความถี่ ${hz.toFixed(1)} Hz (เกณฑ์ ${activeTargets.freqMin}–${activeTargets.freqMax} Hz)`,
         { metric: 'frequency', val: hz },
         'high'
       );
@@ -356,8 +356,8 @@ function evaluateServerAlerts(telemetry, targets) {
   if (w > 50 && pf > 0 && now - serverAlertCooldowns.pf > ALERT_COOLDOWN_MS && pf < activeTargets.pfMin) {
     serverAlertCooldowns.pf = now;
     triggerSensorAlert(
-      '📉 Power Factor ต่ำผิดปกติ!',
-      `ค่าตัวประกอบกำลังไฟฟ้า (PF) ลดลงเหลือ ${pf.toFixed(2)} ต่ำกว่าเกณฑ์ (≥ ${activeTargets.pfMin})`,
+      'Power Factor ต่ำ',
+      `ค่า PF ${pf.toFixed(2)} (ขั้นต่ำ ${activeTargets.pfMin})`,
       { metric: 'pf', val: pf },
       'normal'
     );
@@ -367,8 +367,8 @@ function evaluateServerAlerts(telemetry, targets) {
     serverAlertCooldowns.energy = now;
     const estCost = (kwh * (activeTargets.tariffRate || 4.2)).toFixed(2);
     triggerSensorAlert(
-      '💰 พลังงานสะสมถึงเกณฑ์ที่ตั้งไว้!',
-      `ใช้พลังงานสะสมแล้ว ${kwh.toFixed(3)} kWh (ประมาณ ${estCost} บาท) เกินเป้า ${activeTargets.energyMax} kWh`,
+      'พลังงานสะสมถึงเป้า',
+      `ใช้ไปแล้ว ${kwh.toFixed(2)} kWh (~${estCost} ฿)`,
       { metric: 'energy', val: kwh },
       'normal'
     );

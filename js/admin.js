@@ -51,7 +51,7 @@
       window.adminNotifyInstance = new window.NotifyModel({
         hubUrl,
         appId,
-        appName: 'IoT WebApp',
+        appName: 'Smart Power',
         swPath: './sw.js'
       });
     } else {
@@ -439,8 +439,8 @@
         await model.send({
           appId: getAppId(),
           targetDeviceId: model.getDeviceId(),
-          title: '🔔 เปิดรับแจ้งเตือนหน้าจอล็อคสำเร็จ!',
-          body: `อุปกรณ์ ${devName} ลงทะเบียนในระบบหลังบ้านเรียบร้อยแล้ว`,
+          title: 'เปิดรับแจ้งเตือนแล้ว',
+          body: `${devName} พร้อมรับแจ้งเตือน`,
           priority: 'high'
         });
       }
@@ -493,8 +493,8 @@
       const res = await getAdminNotifyModel().send({
         appId: getAppId(),
         targetDeviceId,
-        title: '🔔 ทดสอบระบบแจ้งเตือน & เสียงเตือน!',
-        body: 'สัญญาณทดสอบแจ้งเตือนและเสียงเตือนในตัว Web App จาก Admin Control Center',
+        title: 'ทดสอบการแจ้งเตือน',
+        body: 'ระบบแจ้งเตือน Smart Power ทำงานปกติ',
         priority: 'high'
       });
       const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
@@ -621,8 +621,8 @@
       const res = await getAdminNotifyModel().send({
         appId: getAppId(),
         targetDeviceId: id,
-        title: `แจ้งเตือนถึง ${name}! 🔔`,
-        body: `สัญญาณทดสอบแจ้งเตือนและเสียงเตือนเฉพาะเครื่อง (${name}) จาก Admin Control Center`,
+        title: 'ทดสอบการแจ้งเตือน',
+        body: `ทดสอบส่งถึง ${name} สำเร็จ`,
         priority: 'high'
       });
       const sentCount = res && res.delivery ? res.delivery.sentCount : 0;

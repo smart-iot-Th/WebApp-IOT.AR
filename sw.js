@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-power-iot-v32';
+const CACHE_NAME = 'smart-power-iot-v33';
 const SW_CONFIG_CACHE = 'iot-device-config-v1';
 const CLOUD_PUSH_SERVER = 'https://webapp-iot-ar.onrender.com';
 const BUILT_IN_VAPID_PUBLIC_KEY = 'BCurPl0IoT9oe-VY2goysFEKDRfXk9FywYc_EDfl8EUw2NHI8GaJP0t7lr-LHdM3tk9lg7ZXzvriJ2KfkFy_ByU';
@@ -94,7 +94,7 @@ async function getSwDeviceConfig() {
     if (res) {
       return await res.json();
     }
-  } catch (_) {}
+  } catch (_) { }
   return null;
 }
 
@@ -188,7 +188,14 @@ self.addEventListener('push', (event) => {
         }
       };
 
-      await self.registration.showNotification(payload.title, options);
+      const rawPushTitle = String(payload.rawTitle || payload.title || 'แจ้งเตือนใหม่')
+        .replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '')
+        .trim();
+      const displayTitle = rawPushTitle.startsWith('Smart Power')
+        ? rawPushTitle
+        : `Smart Power — ${rawPushTitle}`;
+
+      await self.registration.showNotification(displayTitle, options);
 
       const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       clientList.forEach((client) => {
@@ -197,16 +204,16 @@ self.addEventListener('push', (event) => {
             type: 'NOTIFYHUB_PUSH_RECEIVED',
             payload: {
               id: payload.id || uniqueTag,
-              title: payload.rawTitle || payload.title,
+              title: rawPushTitle,
               body: cleanBody,
               priority: payload.priority || 'high',
               appId: payload.appId || 'my-webapp',
-              appName: payload.appName || 'IoT WebApp',
+              appName: 'Smart Power',
               targetDeviceId,
               timestamp: Date.now()
             }
           });
-        } catch (_) {}
+        } catch (_) { }
       });
     })()
   );
@@ -226,7 +233,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ subscription: newSub })
         });
-      } catch (_) {}
+      } catch (_) { }
     })()
   );
 });
