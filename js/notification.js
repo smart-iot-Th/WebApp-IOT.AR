@@ -121,11 +121,11 @@
     }
   }
 
-  function isDismissed(id, rawId, time) {
-    const deleted = loadDeletedIds();
+  function isDismissed(id, rawId, time, deletedSet = null, clearedBeforeVal = null) {
+    const deleted = deletedSet || loadDeletedIds();
     if (id && deleted.has(String(id))) return true;
     if (rawId && (deleted.has(String(rawId)) || deleted.has('hub_' + String(rawId)))) return true;
-    const clearedBefore = getClearedBeforeTs();
+    const clearedBefore = clearedBeforeVal !== null ? clearedBeforeVal : getClearedBeforeTs();
     if (clearedBefore > 0 && time && Number(time) <= clearedBefore) return true;
     return false;
   }
@@ -517,16 +517,16 @@
       if (now - lastAlertTimes.voltage > COOLDOWN_MS) {
         if (v > targets.voltageMax) {
           this.addNotif({
-            title: '⚡ แรงดันไฟฟ้าสูงเกินกำหนด!',
-            desc: `แรงดันไฟฟ้าปัจจุบัน ${v.toFixed(1)} V สูงกว่าเกณฑ์ (${targets.voltageMin} - ${targets.voltageMax} V)`,
+            title: 'แรงดันไฟสูงเกินเกณฑ์',
+            desc: `แรงดัน ${v.toFixed(1)} V (เกณฑ์ ${targets.voltageMin}–${targets.voltageMax} V)`,
             type: 'warning',
             meta: { metric: 'voltage', val: v }
           });
           lastAlertTimes.voltage = now;
         } else if (v > 0 && v < targets.voltageMin) {
           this.addNotif({
-            title: '⚠️ แรงดันไฟฟ้าตกต่ำกว่าเกณฑ์!',
-            desc: `แรงดันไฟฟ้าปัจจุบัน ${v.toFixed(1)} V ต่ำกว่าเกณฑ์ (${targets.voltageMin} - ${targets.voltageMax} V)`,
+            title: 'แรงดันไฟตก',
+            desc: `แรงดัน ${v.toFixed(1)} V (เกณฑ์ ${targets.voltageMin}–${targets.voltageMax} V)`,
             type: 'warning',
             meta: { metric: 'voltage', val: v }
           });
@@ -536,8 +536,8 @@
 
       if (now - lastAlertTimes.current > COOLDOWN_MS && a > targets.currentMax) {
         this.addNotif({
-          title: '🔥 กระแสไฟฟ้าเกินพิกัด!',
-          desc: `กระแสไฟฟ้าปัจจุบัน ${a.toFixed(3)} A สูงกว่าเกณฑ์ (≤ ${targets.currentMax} A)`,
+          title: 'กระแสไฟเกินพิกัด',
+          desc: `กระแส ${a.toFixed(2)} A (สูงสุด ${targets.currentMax} A)`,
           type: 'warning',
           meta: { metric: 'current', val: a }
         });
@@ -546,8 +546,8 @@
 
       if (now - lastAlertTimes.power > COOLDOWN_MS && w > targets.powerMax) {
         this.addNotif({
-          title: '🚨 กำลังไฟฟ้าเกินโหลด (Overload)!',
-          desc: `กำลังไฟฟ้า ${w.toFixed(1)} W เกินพิกัด (≤ ${targets.powerMax} W) แนะนำปิดอุปกรณ์บางส่วน`,
+          title: 'กำลังไฟเกินโหลด',
+          desc: `กำลังไฟ ${w.toFixed(0)} W (สูงสุด ${targets.powerMax} W)`,
           type: 'warning',
           meta: { metric: 'power', val: w }
         });
@@ -556,8 +556,8 @@
 
       if (hz > 0 && now - lastAlertTimes.frequency > COOLDOWN_MS && (hz < targets.freqMin || hz > targets.freqMax)) {
         this.addNotif({
-          title: '〰️ ความถี่ไฟฟ้าผิดปกติ!',
-          desc: `ความถี่ไฟฟ้าปัจจุบัน ${hz.toFixed(1)} Hz อยู่นอกช่วง (${targets.freqMin} - ${targets.freqMax} Hz)`,
+          title: 'ความถี่ไฟผิดปกติ',
+          desc: `ความถี่ ${hz.toFixed(1)} Hz (เกณฑ์ ${targets.freqMin}–${targets.freqMax} Hz)`,
           type: 'warning',
           meta: { metric: 'frequency', val: hz }
         });
@@ -566,8 +566,8 @@
 
       if (w > 50 && pf > 0 && now - lastAlertTimes.pf > COOLDOWN_MS && pf < targets.pfMin) {
         this.addNotif({
-          title: '📉 Power Factor ต่ำผิดปกติ!',
-          desc: `ค่า PF ลดลงเหลือ ${pf.toFixed(2)} ต่ำกว่าเกณฑ์ (≥ ${targets.pfMin})`,
+          title: 'Power Factor ต่ำ',
+          desc: `ค่า PF ${pf.toFixed(2)} (ขั้นต่ำ ${targets.pfMin})`,
           type: 'warning',
           meta: { metric: 'pf', val: pf }
         });
@@ -576,8 +576,8 @@
 
       if (targets.energyMax > 0 && kwh >= targets.energyMax && now - lastAlertTimes.energy > COOLDOWN_MS) {
         this.addNotif({
-          title: '💰 พลังงานสะสมถึงเป้าหมาย!',
-          desc: `ใช้พลังงานสะสมแล้ว ${kwh.toFixed(3)} kWh (ประมาณ ${(kwh * (targets.tariffRate || 4.2)).toFixed(2)} บาท)`,
+          title: 'พลังงานสะสมถึงเป้า',
+          desc: `ใช้ไปแล้ว ${kwh.toFixed(2)} kWh (~${(kwh * (targets.tariffRate || 4.2)).toFixed(2)} ฿)`,
           type: 'warning',
           meta: { metric: 'energy', val: kwh }
         });
@@ -686,7 +686,7 @@
             meta: {
               ...(m.data || {}),
               appId: m.appId,
-              appName: m.appName || m.appId || 'IoT WebApp'
+              appName: 'Smart Power'
             }
           });
         });
@@ -716,7 +716,7 @@
             type: m.priority === 'high' ? 'warning' : 'message',
             time: m.time || (m.createdAt ? new Date(m.createdAt).getTime() : Date.now()),
             targetDeviceId: m.targetDeviceId || null,
-            meta: { appId: m.appId, appName: m.appName || 'IoT WebApp' }
+            meta: { appId: m.appId, appName: 'Smart Power' }
           });
         });
       }
@@ -745,6 +745,8 @@
 
       const localList = loadNotifs();
       const existingIds = new Set(localList.map(n => n.id));
+      const deletedSet = loadDeletedIds();
+      const clearedBeforeTs = getClearedBeforeTs();
       let hasNew = false;
 
       for (const item of incoming) {
@@ -753,7 +755,7 @@
           continue;
         }
         // ข้ามข้อความที่ผู้ใช้กดลบหรือล้างไปแล้ว ไม่ให้เด้งกลับมาอีก
-        if (isDismissed(item.id, item.rawId, item.time)) {
+        if (isDismissed(item.id, item.rawId, item.time, deletedSet, clearedBeforeTs)) {
           continue;
         }
 
@@ -806,6 +808,8 @@
     },
 
     init() {
+      if (this._initialized) return;
+      this._initialized = true;
       const model = getNotifyModel();
       this.render();
       this.updateBadges();
@@ -823,7 +827,7 @@
             title: m.title || 'แจ้งเตือนใหม่',
             desc: m.body || '',
             type: m.priority === 'high' ? 'warning' : 'message',
-            meta: { appId: m.appId, appName: m.appName || 'IoT WebApp' },
+            meta: { appId: m.appId, appName: 'Smart Power' },
             sendToHub: false,
             playSound: false
           });

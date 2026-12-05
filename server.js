@@ -57,7 +57,21 @@ let localMutationHoldUntil = 0; // Prevents stale GitHub polls from reverting re
 
 let githubWritePending = false;
 let githubWriteInFlight = false;
+let githubPollInFlight = false;
+let githubBackoffUntil = 0;
 let pendingWriteReason = 'SmartPowerWebApp';
+let lastS3FileBackfill = 0;
+let s3SyncInFlight = false;
+
+async function fetchWithTimeout(resource, options = {}, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(resource, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(tid);
+  }
+}
 
 // SSE Clients for sub-100ms real-time sync across PC, iOS, and Admin
 const sseClients = new Set();
@@ -166,25 +180,35 @@ function compactHistoryMultiRes(list, now = Date.now()) {
 
     const key = `${bucketMs}:${Math.floor(h.time / bucketMs)}`;
     const existing = buckets.get(key);
+    const vVal = Number(h.voltage);
+    const fVal = Number(h.frequency || 0);
     if (!existing) {
       buckets.set(key, {
         time: h.time,
-        voltage: Number(h.voltage),
+        _vSum: vVal > 0 ? vVal : 0,
+        _vCount: vVal > 0 ? 1 : 0,
         current: Number(h.current),
         power: Number(h.power),
         energy: Number(h.energy),
-        frequency: Number(h.frequency || 0),
+        _fSum: fVal > 0 ? fVal : 0,
+        _fCount: fVal > 0 ? 1 : 0,
         pf: Number(h.pf || 0),
         _n: 1
       });
     } else {
       const n = existing._n + 1;
       existing.time = Math.max(existing.time, h.time);
-      existing.voltage = (existing.voltage * existing._n + Number(h.voltage)) / n;
+      if (vVal > 0) {
+        existing._vSum += vVal;
+        existing._vCount += 1;
+      }
       existing.current = Math.max(existing.current, Number(h.current));
       existing.power = Math.max(existing.power, Number(h.power));
       existing.energy = Math.max(existing.energy, Number(h.energy));
-      existing.frequency = (existing.frequency * existing._n + Number(h.frequency || 0)) / n;
+      if (fVal > 0) {
+        existing._fSum += fVal;
+        existing._fCount += 1;
+      }
       existing.pf = (existing.pf * existing._n + Number(h.pf || 0)) / n;
       existing._n = n;
     }
@@ -194,11 +218,11 @@ function compactHistoryMultiRes(list, now = Date.now()) {
     .sort((a, b) => a.time - b.time)
     .map(b => ({
       time: b.time,
-      voltage: Number(b.voltage.toFixed(1)),
+      voltage: Number((b._vCount > 0 ? (b._vSum / b._vCount) : 0).toFixed(1)),
       current: Number(b.current.toFixed(3)),
       power: Number(b.power.toFixed(1)),
       energy: Number(b.energy.toFixed(3)),
-      frequency: Number(b.frequency.toFixed(1)),
+      frequency: Number((b._fCount > 0 ? (b._fSum / b._fCount) : 0).toFixed(1)),
       pf: Number(b.pf.toFixed(2))
     }));
 }
@@ -391,9 +415,14 @@ async function fetchGithubStateFile(useEtag = false) {
     headers['If-None-Match'] = lastGithubEtag;
   }
 
-  const res = await fetch(apiUrl, { headers, cache: 'no-store' });
+  const res = await fetchWithTimeout(apiUrl, { headers, cache: 'no-store' }, 8000);
   if (res.status === 304) {
     return { notModified: true };
+  }
+  if (res.status === 403 || res.status === 429) {
+    const retryAfterSec = Number(res.headers.get('retry-after')) || 60;
+    githubBackoffUntil = Date.now() + Math.min(300, Math.max(15, retryAfterSec)) * 1000;
+    return null;
   }
   if (!res.ok) return null;
 
@@ -422,78 +451,80 @@ async function drainGithubWriteQueue() {
   if (githubWriteInFlight || !githubWritePending) return;
   githubWriteInFlight = true;
 
-  while (githubWritePending) {
-    githubWritePending = false;
-    const reason = pendingWriteReason;
-    const db = readDb();
+  try {
+    while (githubWritePending) {
+      githubWritePending = false;
+      const reason = pendingWriteReason;
+      const db = readDb();
 
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        // Fast path: reuse cached SHA & state on attempt 1 (saves ~400ms GET round-trip!)
-        if (!lastGithubSha || !lastGithubState || attempt > 1) {
-          const fetched = await fetchGithubStateFile(false);
-          if (!fetched || !fetched.state) break;
-        }
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          // Fast path: reuse cached SHA & state on attempt 1 (saves ~400ms GET round-trip!)
+          if (!lastGithubSha || !lastGithubState || attempt > 1) {
+            const fetched = await fetchGithubStateFile(false);
+            if (!fetched || !fetched.state) break;
+          }
 
-        const state = JSON.parse(JSON.stringify(lastGithubState));
-        state.commands = state.commands || {};
-        state.commands.relay1 = Boolean(db.relays.relay1);
-        state.commands.relay2 = Boolean(db.relays.relay2);
-        state.commands.relay3 = Boolean(db.relays.relay3);
-        state.commands.relay4 = Boolean(db.relays.relay4);
-        state.commands.mode = liveControlMode;
+          const state = JSON.parse(JSON.stringify(lastGithubState));
+          state.commands = state.commands || {};
+          state.commands.relay1 = Boolean(db.relays.relay1);
+          state.commands.relay2 = Boolean(db.relays.relay2);
+          state.commands.relay3 = Boolean(db.relays.relay3);
+          state.commands.relay4 = Boolean(db.relays.relay4);
+          state.commands.mode = liveControlMode;
 
-        const nowIso = new Date().toISOString();
-        state.meta = {
-          ...(state.meta || {}),
-          version: '1.1.0',
-          updated_by: reason,
-          updated_at: nowIso
-        };
+          const nowIso = new Date().toISOString();
+          state.meta = {
+            ...(state.meta || {}),
+            version: '1.1.0',
+            updated_by: reason,
+            updated_at: nowIso
+          };
 
-        const encoded = Buffer.from(JSON.stringify(state, null, 2), 'utf8').toString('base64');
-        const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${BRIDGE_CFG.githubPath}`;
-        const t0 = Date.now();
-        const putRes = await fetch(apiUrl, {
-          method: 'PUT',
-          headers: {
-            'Accept': 'application/vnd.github+json',
-            'Authorization': `Bearer ${BRIDGE_CFG.githubToken}`,
-            'Content-Type': 'application/json',
-            'User-Agent': 'SmartPowerIoT-Server'
-          },
-          body: JSON.stringify({
-            message: `${reason}: Update relay commands (${nowIso}) [skip ci] [silent]`,
-            content: encoded,
-            sha: lastGithubSha,
-            branch: BRIDGE_CFG.githubBranch
-          })
-        });
+          const encoded = Buffer.from(JSON.stringify(state, null, 2), 'utf8').toString('base64');
+          const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${BRIDGE_CFG.githubPath}`;
+          const t0 = Date.now();
+          const putRes = await fetchWithTimeout(apiUrl, {
+            method: 'PUT',
+            headers: {
+              'Accept': 'application/vnd.github+json',
+              'Authorization': `Bearer ${BRIDGE_CFG.githubToken}`,
+              'Content-Type': 'application/json',
+              'User-Agent': 'SmartPowerIoT-Server'
+            },
+            body: JSON.stringify({
+              message: `${reason}: Update relay commands (${nowIso}) [skip ci] [silent]`,
+              content: encoded,
+              sha: lastGithubSha,
+              branch: BRIDGE_CFG.githubBranch
+            })
+          }, 10000);
 
-        if (putRes.ok) {
-          const result = await putRes.json();
-          lastGithubSha = result.content ? result.content.sha : lastGithubSha;
-          lastGithubState = state;
-          lastGithubEtag = null; // Reset ETag so next poll detects ESP32 updates cleanly
-          console.log(`[GitHub 2-Way] ✅ Committed in ${Date.now() - t0}ms (relays: ${JSON.stringify(db.relays)}, mode: ${liveControlMode})`);
+          if (putRes.ok) {
+            const result = await putRes.json();
+            lastGithubSha = result.content ? result.content.sha : lastGithubSha;
+            lastGithubState = state;
+            lastGithubEtag = null; // Reset ETag so next poll detects ESP32 updates cleanly
+            console.log(`[GitHub 2-Way] ✅ Committed in ${Date.now() - t0}ms (relays: ${JSON.stringify(db.relays)}, mode: ${liveControlMode})`);
+            break;
+          } else if (putRes.status === 409 && attempt === 1) {
+            console.log('[GitHub 2-Way] ↻ SHA conflict (409), refreshing SHA and retrying immediately...');
+            lastGithubSha = null;
+            continue;
+          } else {
+            const errTxt = await putRes.text();
+            console.warn(`[GitHub 2-Way] ⚠️ Push failed (${putRes.status}):`, errTxt.slice(0, 140));
+            break;
+          }
+        } catch (err) {
+          console.warn('[GitHub 2-Way] Error:', err.message);
           break;
-        } else if (putRes.status === 409 && attempt === 1) {
-          console.log('[GitHub 2-Way] ↻ SHA conflict (409), refreshing SHA and retrying immediately...');
-          lastGithubSha = null;
-          continue;
-        } else {
-          const errTxt = await putRes.text();
-          console.warn(`[GitHub 2-Way] ⚠️ Push failed (${putRes.status}):`, errTxt.slice(0, 140));
-          break;
         }
-      } catch (err) {
-        console.warn('[GitHub 2-Way] Error:', err.message);
-        break;
       }
     }
+  } finally {
+    githubWriteInFlight = false;
   }
-
-  githubWriteInFlight = false;
 }
 
 async function forwardEventToS3(eventType, relays, telemetry = {}) {
@@ -528,11 +559,30 @@ async function forwardEventToS3(eventType, relays, telemetry = {}) {
   } catch (_) {}
 }
 
-function parseRequestBody(req) {
+const MAX_BODY_BYTES = 256 * 1024;
+
+function parseRequestBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', chunk => chunks.push(chunk));
+    let totalBytes = 0;
+    let settled = false;
+
+    req.on('data', chunk => {
+      if (settled) return;
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        const err = new Error('Payload too large (max 256KB)');
+        err.statusCode = 413;
+        req.pause();
+        reject(err);
+        return;
+      }
+      chunks.push(chunk);
+    });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       if (chunks.length === 0) return resolve({});
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
@@ -540,7 +590,11 @@ function parseRequestBody(req) {
         reject(e);
       }
     });
-    req.on('error', reject);
+    req.on('error', err => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -631,12 +685,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && pathname === '/api/s3/recent') {
-    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+    const rawLimit = Number(url.searchParams.get('limit'));
+    const limit = Math.min(200, Math.max(1, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 50));
     try {
-      const r = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/recent?limit=${limit}`, {
+      const r = await fetchWithTimeout(`${BRIDGE_CFG.s3ServerUrl}/api/v1/recent?limit=${limit}`, {
         headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
         cache: 'no-store'
-      });
+      }, 5000);
       if (r.ok) {
         const data = await r.json();
         sendJson(res, 200, { success: true, source: 'esp32-s3', ...data });
@@ -661,7 +716,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/apps/') && (req.method === 'PATCH' || req.method === 'DELETE')) {
-    const id = decodeURIComponent(pathname.replace('/api/apps/', ''));
+    let id;
+    try {
+      id = decodeURIComponent(pathname.replace('/api/apps/', ''));
+    } catch (_) {
+      sendJson(res, 400, { success: false, error: 'Invalid URI encoding' });
+      return;
+    }
     try {
       if (req.method === 'PATCH') {
         const { name, icon, color, description } = await parseRequestBody(req);
@@ -713,7 +774,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/devices/') && (req.method === 'PATCH' || req.method === 'DELETE')) {
-    const id = decodeURIComponent(pathname.replace('/api/devices/', ''));
+    let id;
+    try {
+      id = decodeURIComponent(pathname.replace('/api/devices/', ''));
+    } catch (_) {
+      sendJson(res, 400, { success: false, error: 'Invalid URI encoding' });
+      return;
+    }
     try {
       if (req.method === 'PATCH') {
         const { deviceName, appId, enabled, userId } = await parseRequestBody(req);
@@ -773,8 +840,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 8. Clear Chat History
-  if (req.method === 'DELETE' && pathname === '/api/messages') {
+  // 8. Clear Chat / Notification History (DELETE /api/messages or POST /api/notifications/clear)
+  if (
+    (req.method === 'DELETE' && pathname === '/api/messages') ||
+    (req.method === 'POST' && pathname === '/api/notifications/clear')
+  ) {
     const appId = url.searchParams.get('appId') || '*';
     notifyEngine.clearMessages(appId);
     broadcastSSE('messages_cleared', { appId });
@@ -890,6 +960,8 @@ const server = http.createServer(async (req, res) => {
       const db = readDb();
       db.relays = db.relays || { relay1: false, relay2: false, relay3: false, relay4: false };
 
+      const ALLOWED_RELAYS = ['relay1', 'relay2', 'relay3', 'relay4'];
+      const ALLOWED_META_KEYS = ['_hubUrl', '_subs', '_d', '_sync_test'];
       let relayChanged = false;
       if (payload.emergencyOff) {
         db.relays.relay1 = false;
@@ -897,18 +969,22 @@ const server = http.createServer(async (req, res) => {
         db.relays.relay3 = false;
         db.relays.relay4 = false;
         relayChanged = true;
-      } else if (payload.relays) {
-        ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
+      } else if (payload.relays && typeof payload.relays === 'object') {
+        ALLOWED_RELAYS.forEach(k => {
           if (payload.relays[k] !== undefined) {
             db.relays[k] = Boolean(payload.relays[k]);
             relayChanged = true;
           }
         });
-        // Preserve cloud bridge metadata keys (_hubUrl, _subs, _d) without triggering relay sync
-        Object.keys(payload.relays).forEach(k => {
-          if (k.startsWith('_')) db.relays[k] = payload.relays[k];
+        // Preserve whitelisted cloud bridge metadata keys (_hubUrl, _subs, _d, _sync_test) without triggering relay sync
+        ALLOWED_META_KEYS.forEach(k => {
+          if (payload.relays[k] !== undefined) db.relays[k] = payload.relays[k];
         });
       } else if (payload.relay !== undefined && payload.state !== undefined) {
+        if (!ALLOWED_RELAYS.includes(payload.relay)) {
+          sendJson(res, 400, { success: false, error: 'Invalid relay key' });
+          return;
+        }
         db.relays[payload.relay] = Boolean(payload.state);
         relayChanged = true;
       }
@@ -952,22 +1028,27 @@ const server = http.createServer(async (req, res) => {
       const payload = await parseRequestBody(req);
       const db = readDb();
       const prev = { ...DEFAULT_TARGETS, ...(db.targets || {}) };
+      const numOrPrev = (val, fallback) => {
+        if (val === undefined || val === null || val === '') return fallback;
+        const n = Number(val);
+        return Number.isFinite(n) ? n : fallback;
+      };
       db.targets = {
-        voltageMin: payload.voltageMin !== undefined ? Number(payload.voltageMin) : prev.voltageMin,
-        voltageMax: payload.voltageMax !== undefined ? Number(payload.voltageMax) : prev.voltageMax,
-        currentMax: payload.currentMax !== undefined ? Number(payload.currentMax) : prev.currentMax,
-        powerMax: payload.powerMax !== undefined ? Number(payload.powerMax) : prev.powerMax,
-        energyMax: payload.energyMax !== undefined ? Number(payload.energyMax) : prev.energyMax,
-        freqMin: payload.freqMin !== undefined ? Number(payload.freqMin) : prev.freqMin,
-        freqMax: payload.freqMax !== undefined ? Number(payload.freqMax) : prev.freqMax,
-        pfMin: payload.pfMin !== undefined ? Number(payload.pfMin) : prev.pfMin,
-        tariffRate: payload.tariffRate !== undefined ? Number(payload.tariffRate) : prev.tariffRate
+        voltageMin: numOrPrev(payload.voltageMin, prev.voltageMin),
+        voltageMax: numOrPrev(payload.voltageMax, prev.voltageMax),
+        currentMax: numOrPrev(payload.currentMax, prev.currentMax),
+        powerMax: numOrPrev(payload.powerMax, prev.powerMax),
+        energyMax: numOrPrev(payload.energyMax, prev.energyMax),
+        freqMin: numOrPrev(payload.freqMin, prev.freqMin),
+        freqMax: numOrPrev(payload.freqMax, prev.freqMax),
+        pfMin: numOrPrev(payload.pfMin, prev.pfMin),
+        tariffRate: numOrPrev(payload.tariffRate, prev.tariffRate)
       };
       writeDb(db);
       broadcastStateUpdate(db);
       sendJson(res, 200, { success: true, targets: db.targets });
     } catch (err) {
-      sendJson(res, 400, { success: false, error: err.message });
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
     }
     return;
   }
@@ -1011,7 +1092,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && pathname === '/api/history/seed-demo') {
     try {
       const parsed = await parseRequestBody(req);
-      const days = parsed.days ? Number(parsed.days) : 7;
+      const rawDays = Number(parsed.days);
+      const days = Math.min(90, Math.max(1, Number.isFinite(rawDays) ? Math.floor(rawDays) : 7));
       const db = readDb();
       const now = Date.now();
       const generated = [];
@@ -1043,11 +1125,11 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && pathname === '/api/export/csv') {
     const db = readDb();
-    const history = db.history || [];
+    const history = sanitizeHistoryArray(db.history || []);
     let csv = '\uFEFFTimestamp,Date,Time,Voltage(V),Current(A),Power(W),Energy(kWh),Frequency(Hz),PowerFactor(PF)\n';
     history.forEach(h => {
       const d = new Date(h.time);
-      csv += `${h.time},"${d.toLocaleDateString('th-TH')}","${d.toLocaleTimeString('th-TH')}",${h.voltage ?? ''},${h.current ?? ''},${h.power ?? ''},${h.energy ?? ''},${h.frequency ?? ''},${h.pf ?? ''}\n`;
+      csv += `${h.time},"${d.toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok' })}","${d.toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok' })}",${h.voltage ?? ''},${h.current ?? ''},${h.power ?? ''},${h.energy ?? ''},${h.frequency ?? ''},${h.pf ?? ''}\n`;
     });
 
     res.writeHead(200, {
@@ -1058,12 +1140,41 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Static File Serving
-  let reqPath = pathname;
+  // Static File Serving (Allowlisted public assets only — blocks .env*, data/, src/, server.js, path traversal)
+  let reqPath;
+  try {
+    reqPath = decodeURIComponent(pathname);
+  } catch (_) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('400 Bad Request');
+    return;
+  }
+
   if (reqPath === '/' || reqPath === '') reqPath = '/index.html';
   else if (reqPath === '/admin' || reqPath === '/admin.html') reqPath = '/admin.html';
 
-  const filePath = path.join(__dirname, reqPath);
+  const normalizedPosix = path.posix.normalize(reqPath.replace(/\\/g, '/'));
+  const ALLOWED_STATIC_FILES = new Set(['/index.html', '/admin.html', '/sw.js', '/manifest.webmanifest']);
+  const ALLOWED_STATIC_PREFIXES = ['/css/', '/js/', '/sdk/', '/assets/', '/icons/'];
+  const isAllowedStatic =
+    !normalizedPosix.includes('..') &&
+    (ALLOWED_STATIC_FILES.has(normalizedPosix) ||
+      ALLOWED_STATIC_PREFIXES.some(prefix => normalizedPosix.startsWith(prefix)));
+
+  if (!isAllowedStatic) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('403 Forbidden');
+    return;
+  }
+
+  const rootResolved = path.resolve(__dirname);
+  const filePath = path.resolve(rootResolved, '.' + normalizedPosix);
+  if (!filePath.startsWith(rootResolved + path.sep)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=UTF-8' });
+    res.end('403 Forbidden');
+    return;
+  }
+
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
@@ -1086,7 +1197,9 @@ const server = http.createServer(async (req, res) => {
 // -------------------------------------------------------------
 function startGitHubTelemetryPoller() {
   const pollGithub = async () => {
-    if (githubWriteInFlight || githubWritePending) return;
+    if (githubWriteInFlight || githubWritePending || githubPollInFlight) return;
+    if (Date.now() < githubBackoffUntil) return;
+    githubPollInFlight = true;
     try {
       const fetched = await fetchGithubStateFile(true);
       if (!fetched || fetched.notModified || !fetched.state) return;
@@ -1166,7 +1279,10 @@ function startGitHubTelemetryPoller() {
       if (isFresh) {
         evaluateServerAlerts(db.telemetry, db.targets);
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      githubPollInFlight = false;
+    }
   };
 
   setTimeout(pollGithub, 800);
@@ -1177,11 +1293,10 @@ function startS3LocalServerSync() {
   if (!BRIDGE_CFG.s3ServerUrl || process.env.RENDER || process.env.RENDER_EXTERNAL_URL) return;
 
   const syncS3 = async () => {
+    if (s3SyncInFlight) return;
+    s3SyncInFlight = true;
     try {
-      const controller = new AbortController();
-      const tid = setTimeout(() => controller.abort(), 2500);
-      const hRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/health`, { signal: controller.signal, cache: 'no-store' });
-      clearTimeout(tid);
+      const hRes = await fetchWithTimeout(`${BRIDGE_CFG.s3ServerUrl}/api/v1/health`, { cache: 'no-store' }, 2500);
 
       if (hRes.ok) {
         const h = await hRes.json();
@@ -1198,10 +1313,10 @@ function startS3LocalServerSync() {
           lastChecked: Date.now()
         };
 
-        const rRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/recent?limit=500`, {
+        const rRes = await fetchWithTimeout(`${BRIDGE_CFG.s3ServerUrl}/api/v1/recent?limit=500`, {
           headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
           cache: 'no-store'
-        });
+        }, 8000);
         if (rRes.ok) {
           const rData = await rRes.json();
           if (Array.isArray(rData.records) && rData.records.length > 0) {
@@ -1235,13 +1350,13 @@ function startS3LocalServerSync() {
         }
 
         // ดึงข้อมูลย้อนหลังระยะยาว (7 วัน / 30 วัน) จากไฟล์ LittleFS (.ndjson) ในบอร์ด ESP32-S3 อัตโนมัติทุก 10 นาที
-        if (!liveS3Status._lastFileBackfill || (Date.now() - liveS3Status._lastFileBackfill >= 10 * 60 * 1000)) {
-          liveS3Status._lastFileBackfill = Date.now();
+        if (!lastS3FileBackfill || (Date.now() - lastS3FileBackfill >= 10 * 60 * 1000)) {
+          lastS3FileBackfill = Date.now();
           try {
-            const fRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/files`, {
+            const fRes = await fetchWithTimeout(`${BRIDGE_CFG.s3ServerUrl}/api/v1/files`, {
               headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
               cache: 'no-store'
-            });
+            }, 8000);
             if (fRes.ok) {
               const fJson = await fRes.json();
               const files = Array.isArray(fJson.files) ? fJson.files : (Array.isArray(fJson) ? fJson : []);
@@ -1257,10 +1372,10 @@ function startS3LocalServerSync() {
                 let imported = 0;
 
                 for (const fname of ndjsonFiles) {
-                  const expRes = await fetch(`${BRIDGE_CFG.s3ServerUrl}/api/v1/export?file=${encodeURIComponent(fname)}`, {
+                  const expRes = await fetchWithTimeout(`${BRIDGE_CFG.s3ServerUrl}/api/v1/export?file=${encodeURIComponent(fname)}`, {
                     headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
                     cache: 'no-store'
-                  });
+                  }, 10000);
                   if (!expRes.ok) continue;
                   const text = await expRes.text();
                   const lines = text.split('\n');
@@ -1302,6 +1417,8 @@ function startS3LocalServerSync() {
       }
     } catch (_) {
       liveS3Status.online = false;
+    } finally {
+      s3SyncInFlight = false;
     }
   };
 
@@ -1360,7 +1477,7 @@ function startCloudBridgeWatcher() {
   if (process.env.RENDER || process.env.RENDER_EXTERNAL_URL) return;
   const pollCloud = async () => {
     try {
-      const res = await fetch(`${CLOUD_RENDER_URL}/api/status`, { cache: 'no-store' });
+      const res = await fetchWithTimeout(`${CLOUD_RENDER_URL}/api/status`, { cache: 'no-store' }, 8000);
       if (!res.ok) return;
       const data = await res.json();
 
@@ -1385,19 +1502,20 @@ function startCloudBridgeWatcher() {
         }
       }
 
-      if (Array.isArray(data.notifications)) {
-        for (const n of data.notifications) {
+      const cloudMessages = Array.isArray(data.messages) ? data.messages : (Array.isArray(data.notifications) ? data.notifications : null);
+      if (cloudMessages) {
+        for (const n of cloudMessages) {
           if (!n || !n.id) continue;
           if (!initialCloudWatchDone) { processedCloudNotifIds.add(n.id); continue; }
           if (!processedCloudNotifIds.has(n.id)) {
             processedCloudNotifIds.add(n.id);
             const rawBody = String(n.desc || n.body || '');
             const match = rawBody.match(/\s*#tgt:([a-zA-Z0-9_-]+)/);
-            const targetDeviceId = match ? match[1] : null;
+            const targetDeviceId = n.targetDeviceId || (match ? match[1] : null);
             const cleanBody = rawBody.replace(/\s*#tgt:[a-zA-Z0-9_-]+/g, '').trim();
 
             await notifyEngine.sendNotification({
-              appId: 'my-webapp', appName: 'Smart Power IoT',
+              appId: 'my-webapp', appName: 'Smart Power',
               title: n.title || 'แจ้งเตือนใหม่', body: cleanBody,
               url: './index.html?tab=notif', targetDeviceId, priority: 'high'
             }).catch(() => {});

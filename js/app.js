@@ -22,10 +22,12 @@ let currentChartRange = '24h';
 let lastDirectGhFetchAt = 0;
 let lastDirectGhEtag = null;
 let lastDirectGhCached = null;
+let telemetryFetchInFlight = null;
 
 // Mutation Hold Guard (prevents stale polls from snapping toggles back after user taps)
 const relayHoldUntil = { relay1: 0, relay2: 0, relay3: 0, relay4: 0 };
 let modeHoldUntil = 0;
+const chartBadgeHoldUntil = {};
 
 const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
@@ -432,12 +434,18 @@ document.addEventListener('DOMContentLoaded', () => {
   initAuth();
   initSplashScreen();
   initNavigation();
+  try {
+    const initTab = new URLSearchParams(window.location.search).get('tab');
+    if (initTab && document.getElementById(`tab-${initTab}`)) {
+      switchTab(initTab);
+    }
+  } catch (_) {}
+  if (window.NovaPWA && typeof window.NovaPWA.init === 'function') {
+    window.NovaPWA.init();
+  }
   initDeviceStates();
   initThresholdLabels();
   updateGithubTokenStatusUI(true);
-  if (window.IoTNotification && window.IoTNotification.init) {
-    window.IoTNotification.init();
-  }
   renderScheduleList();
   startEsp32Polling();
   if (window.IoTFirebase) {
@@ -445,6 +453,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (input) input.value = window.IoTFirebase.getUrl();
     window.IoTFirebase.updateBadgeUI();
   }
+
+  // Allow tap-outside-to-close on all modal backdrops
+  document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) backdrop.style.display = 'none';
+    });
+  });
 
   // Critical for iOS Safari PWA: immediately re-sync & reconnect SSE when waking screen or returning to app
   document.addEventListener('visibilitychange', () => {
@@ -511,9 +526,7 @@ function connectRealtimeStream(origin) {
       if (window.renderAllEsp32Charts) {
         window.renderAllEsp32Charts([], esp32Online, (window.latestEsp32Data && window.latestEsp32Data.telemetry) || {});
       }
-      if (typeof showToast === 'function') {
-        showToast('🧹 ล้างข้อมูลกราฟวิเคราะห์เรียบร้อยแล้ว', 'success');
-      }
+      showPowerToast('🧹 ล้างข้อมูลกราฟวิเคราะห์เรียบร้อยแล้ว', 'success');
     });
 
     sseSource.addEventListener('history_updated', () => {
@@ -613,8 +626,9 @@ function initNavigation() {
 
     if (targetTab === 'notif' && window.IoTNotification) {
       if (window.IoTNotification.render) window.IoTNotification.render();
-      if (window.IoTNotification.updatePushCardUI) window.IoTNotification.updatePushCardUI();
       if (window.IoTNotification.syncServerNotifications) window.IoTNotification.syncServerNotifications();
+    } else if (targetTab === 'settings' && window.IoTNotification) {
+      if (window.IoTNotification.updatePushCardUI) window.IoTNotification.updatePushCardUI();
     }
 
     const body = document.getElementById('appBody');
@@ -683,11 +697,15 @@ window.setControlMode = async function(mode, save = true) {
     let githubSynced = false;
     const targetHub = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
     try {
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 3500);
       const res = await fetch(`${targetHub}/api/control`, {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode })
       });
+      clearTimeout(tid);
       if (res.ok) {
         const j = await res.json();
         githubSynced = Boolean(j && j.githubSynced);
@@ -772,11 +790,15 @@ window.emergencyCutOffAll = async function() {
   let githubSynced = false;
   try {
     const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(`${base}/api/control`, {
       method: 'POST',
+      signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ emergencyOff: true })
     });
+    clearTimeout(tid);
     if (res.ok) {
       const j = await res.json();
       githubSynced = Boolean(j && j.githubSynced);
@@ -868,7 +890,7 @@ function computeNiceYScale(rawMin, rawMax, metricType) {
     if (safeMax <= 0) {
       return { min: 0, max: 250, fmt: (v) => String(Math.round(v)) };
     }
-    if (safeMin >= 195 && safeMax <= 248) {
+    if (safeMin >= 200 && safeMax <= 248) {
       return { min: 200, max: 250, fmt: (v) => String(Math.round(v)) };
     }
     const min = Math.max(0, Math.floor((safeMin - 6) / 20) * 20);
@@ -905,6 +927,7 @@ function computeNiceYScale(rawMin, rawMax, metricType) {
 }
 
 window.selectChartPoint = function(badgeId, badgeClass, dateStr, valStr, unit) {
+  chartBadgeHoldUntil[badgeId] = Date.now() + 5000;
   const badgeEl = document.getElementById(badgeId);
   if (badgeEl) {
     badgeEl.className = `chart-card-badge ${badgeClass}`;
@@ -1002,13 +1025,15 @@ function renderSingleSplineChart({
 
   if (emptyEl) emptyEl.style.display = 'none';
   const latestVal = hasLiveVal ? Number(currentVal) : inWindow[inWindow.length - 1].val;
-  if (badgeEl) {
+  if (badgeEl && now >= (chartBadgeHoldUntil[badgeId] || 0)) {
     badgeEl.className = `chart-card-badge ${badgeClass}`;
     badgeEl.textContent = `ปัจจุบัน ${Number(latestVal).toFixed(decimals)} ${unit}`;
   }
 
   // ดันกราฟชิดซ้ายจากจุดเริ่มมีข้อมูลจริง (ไม่ปล่อยซ้ายแหว่งลอยกลางอากาศ) และขยายออกจนเต็ม 24 ชม. / 7 วัน / 30 วัน เมื่อข้อมูลสะสมครบ
-  const actualStart = inWindow.length >= 2 ? inWindow[0].time : (now - 3600 * 1000);
+  const actualStart = inWindow.length >= 2
+    ? inWindow[0].time
+    : Math.min(inWindow[0].time - 30 * 60 * 1000, now - 3600 * 1000);
   const axisStart = Math.max(windowStart, actualStart);
   const axisEnd = now;
   const axisDuration = Math.max(60 * 1000, axisEnd - axisStart);
@@ -1161,24 +1186,32 @@ async function tryFetchJson(url, timeoutMs = 2200) {
 }
 
 async function fetchEsp32Telemetry() {
-  const host = window.location.hostname;
-  const isSelfServer = host === 'localhost' || host === '127.0.0.1' || host.endsWith('.trycloudflare.com') || host.endsWith('.onrender.com');
-  let successData = null;
+  if (telemetryFetchInFlight) return telemetryFetchInFlight;
+  telemetryFetchInFlight = (async () => {
+    try {
+      const host = window.location.hostname;
+      const isSelfServer = host === 'localhost' || host === '127.0.0.1' || host.endsWith('.trycloudflare.com') || host.endsWith('.onrender.com');
+      let successData = null;
 
-  // 1. If we already locked onto a working origin, hit it directly
-  if (activeApiOrigin !== null) {
-    const data = await tryFetchJson(activeApiOrigin ? `${activeApiOrigin}/api/status` : '/api/status', 2500);
-    if (data) {
-      successData = data;
-    } else {
-      // Cached hub went down (e.g. PC restarted with new tunnel), re-discover immediately
-      if (activeApiOrigin !== '' && activeApiOrigin !== CLOUD_API_ORIGIN) {
-        saveCachedHubUrl('');
+      // 1. If we already locked onto a working origin, hit it directly
+      if (activeApiOrigin !== null) {
+        const data = await tryFetchJson(activeApiOrigin ? `${activeApiOrigin}/api/status` : '/api/status', 2500);
+        if (data) {
+          successData = data;
+        } else {
+          // Cached hub went down (e.g. PC restarted with new tunnel), close stale SSE & re-discover immediately
+          if (sseSource) {
+            try { sseSource.close(); } catch (_) {}
+            sseSource = null;
+            sseOrigin = null;
+          }
+          if (activeApiOrigin !== '' && activeApiOrigin !== CLOUD_API_ORIGIN) {
+            saveCachedHubUrl('');
+          }
+          activeApiOrigin = null;
+          sseConnected = false;
+        }
       }
-      activeApiOrigin = null;
-      sseConnected = false;
-    }
-  }
 
   // 2. Fast Initial Discovery (parallel race between cached Tunnel & Render!)
   if (activeApiOrigin === null) {
@@ -1263,6 +1296,11 @@ async function fetchEsp32Telemetry() {
   } else {
     updateEsp32UI({ online: false, telemetry: {} });
   }
+    } finally {
+      telemetryFetchInFlight = null;
+    }
+  })();
+  return telemetryFetchInFlight;
 }
 
 function setChip(el, text, isWarn) {
@@ -1313,11 +1351,11 @@ function updateEsp32UI(data, opts = {}) {
   const devHeaderText = document.getElementById('devStatusHeaderText');
   const badgeIds = ['badgeDeviceSensor', 'badgeDeviceMist', 'badgeDeviceFan', 'badgeDeviceLight', 'badgeDeviceBox'];
 
-  // Apply relay states respecting Mutation Hold Guard (SSE updates from other devices apply immediately!)
+  // Apply relay states respecting Mutation Hold Guard (prevents stale polls/SSE ticks from snapping toggles back)
   if (data.relays) {
     ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
       if (data.relays[k] !== undefined) {
-        if (opts.fromSSE || now > (relayHoldUntil[k] || 0)) {
+        if (now > (relayHoldUntil[k] || 0)) {
           FarmStorage.setDevice(k, Boolean(data.relays[k]));
         }
       }
@@ -1325,7 +1363,7 @@ function updateEsp32UI(data, opts = {}) {
     syncRelayUI(FarmStorage.getDevices(), data.relayNames || FarmStorage.getRelayNames());
   }
 
-  if (data.controlMode && (opts.fromSSE || now > modeHoldUntil)) {
+  if (data.controlMode && now > modeHoldUntil) {
     setControlMode(data.controlMode, false);
   }
 
@@ -1383,10 +1421,6 @@ function updateEsp32UI(data, opts = {}) {
       setChip(chipFreq, (hz < targets.freqMin || hz > targets.freqMax) ? 'ผิดปกติ' : 'เสถียร', hz < targets.freqMin || hz > targets.freqMax);
       setChip(chipPf, (w > 50 && pf < targets.pfMin) ? 'PF ต่ำ' : 'ดีมาก', w > 50 && pf < targets.pfMin);
       if (sensorBadge) { sensorBadge.className = 'device-card-badge'; sensorBadge.textContent = 'ออนไลน์'; }
-
-      if (window.IoTNotification && window.IoTNotification.evaluateTelemetry) {
-        window.IoTNotification.evaluateTelemetry(data);
-      }
     } else {
       if (heroPowerEl) heroPowerEl.innerHTML = `-- <small>W</small>`;
       if (heroCostEl) heroCostEl.textContent = '฿0.00';
@@ -1434,6 +1468,11 @@ function updateEsp32UI(data, opts = {}) {
       const b = document.getElementById(id);
       if (b) { b.className = 'device-card-badge offline'; b.textContent = 'ออฟไลน์'; }
     });
+  }
+
+  // Always evaluate telemetry (including offline transitions & 0V/pzem_valid===false power outages)
+  if (window.IoTNotification && window.IoTNotification.evaluateTelemetry) {
+    window.IoTNotification.evaluateTelemetry(data);
   }
 
   const s3Badge = document.getElementById('badgeDeviceBox');
@@ -1657,10 +1696,17 @@ function initThresholdLabels() {
 window.promptEditThreshold = function(key, title, defaultValue) {
   const modal = document.getElementById('thresholdModal');
   if (!modal) return;
+  const saved = FarmStorage.getTargets();
+  let currentVal = defaultValue;
+  if (key === 'voltage') currentVal = `${saved.voltageMin} - ${saved.voltageMax}`;
+  else if (key === 'current') currentVal = `${saved.currentMax}`;
+  else if (key === 'power') currentVal = `${saved.powerMax}`;
+  else if (key === 'tariff') currentVal = `${Number(saved.tariffRate).toFixed(2)}`;
+
   document.getElementById('thresholdModalTitle').textContent = title;
   document.getElementById('thresholdKey').value = key;
   document.getElementById('thresholdLabelDesc').textContent = `กำหนดค่าใหม่ (${title})`;
-  document.getElementById('thresholdInputValue').value = defaultValue;
+  document.getElementById('thresholdInputValue').value = currentVal;
   modal.style.display = 'flex';
 };
 
@@ -1676,19 +1722,40 @@ window.handleSaveThreshold = async function(e) {
   const updated = {};
 
   if (key === 'voltage') {
-    const parts = rawVal.replace(/[^\d.-]/g, ' ').trim().split(/\s+/).map(Number);
-    if (parts.length >= 2) { updated.voltageMin = parts[0]; updated.voltageMax = parts[1]; }
+    const nums = (rawVal.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(n => Number.isFinite(n) && n > 0);
+    if (nums.length < 2 || nums[0] >= nums[1]) {
+      showPowerToast('⚠️ กรุณากรอกช่วงแรงดันให้ถูกต้อง เช่น 200 - 245', 'error');
+      return;
+    }
+    updated.voltageMin = nums[0];
+    updated.voltageMax = nums[1];
   } else if (key === 'current') {
-    updated.currentMax = parseFloat(rawVal);
+    const num = parseFloat(rawVal);
+    if (!Number.isFinite(num) || num <= 0) {
+      showPowerToast('⚠️ กรุณากรอกค่ากระแสที่มากกว่า 0', 'error');
+      return;
+    }
+    updated.currentMax = num;
   } else if (key === 'power') {
-    updated.powerMax = parseFloat(rawVal);
+    const num = parseFloat(rawVal);
+    if (!Number.isFinite(num) || num <= 0) {
+      showPowerToast('⚠️ กรุณากรอกค่ากำลังไฟที่มากกว่า 0', 'error');
+      return;
+    }
+    updated.powerMax = num;
   } else if (key === 'tariff') {
-    updated.tariffRate = parseFloat(rawVal);
+    const num = parseFloat(rawVal);
+    if (!Number.isFinite(num) || num <= 0) {
+      showPowerToast('⚠️ กรุณากรอกอัตราค่าไฟที่มากกว่า 0', 'error');
+      return;
+    }
+    updated.tariffRate = num;
   }
 
   const newTargets = FarmStorage.setTargets(updated);
   initThresholdLabels();
   closeThresholdModal();
+  showPowerToast('✅ บันทึกเกณฑ์ความปลอดภัยแล้ว', 'success');
 
   try {
     const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;

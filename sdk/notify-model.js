@@ -430,11 +430,14 @@
 
       for (const dev of activeList) {
         try {
-          await fetch(`${this.hubUrl}/api/push/subscribe`, {
+          await fetch(`${this.hubUrl}/api/subscribe`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              id: dev.id,
               subscription: dev.subscription,
+              appId: dev.appId || '*',
+              userId: dev.userId || 'all',
               deviceName: dev.deviceName
             })
           });
@@ -505,19 +508,11 @@
           const now = Date.now();
           if (forceServerSync || needCloudSave || (now - lastCloudPushSyncTime > 60000)) {
             lastCloudPushSyncTime = now;
-            await fetch(`${this.hubUrl}/api/push/subscribe`, {
+            await fetch(`${this.hubUrl}/api/subscribe`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                subscription: subJson,
-                deviceName: this._detectDeviceName()
-              })
-            }).catch(() => {});
-
-            fetch(`${this.hubUrl}/api/subscribe`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
+                id: myId,
                 subscription: subJson,
                 appId: '*',
                 userId: 'all',
@@ -809,7 +804,7 @@
       const msgObj = {
         id: msgId,
         appId: appId || this.appId,
-        appName: appName || this.appName || 'IoT WebApp',
+        appName: 'Smart Power',
         appIcon: priority === 'high' ? '⚠️' : '🔔',
         title,
         body: cleanBody,
@@ -885,23 +880,6 @@
               };
             }
             break;
-          }
-        } catch (_) {}
-      }
-
-      if (!serverPushSent) {
-        try {
-          const wireBody = resolvedTargetId ? `${cleanBody} #tgt:${resolvedTargetId}` : cleanBody;
-          const pushRes = await fetch(`${this.hubUrl}/api/push/test`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              title: msgObj.title,
-              body: wireBody
-            })
-          });
-          if (pushRes.ok) {
-            serverPushSent = true;
           }
         } catch (_) {}
       }
@@ -1018,30 +996,23 @@
               ? subscription.toJSON()
               : JSON.parse(JSON.stringify(subscription));
 
-            // ส่ง Subscription ไปลงทะเบียนที่ NotifyEngine (ทุกช่องทางที่เชื่อมต่อได้) และ Cloud Push Server ทันที
+            // ส่ง Subscription ไปลงทะเบียนที่ NotifyEngine (ทุกช่องทางที่เชื่อมต่อได้) ทันที
             const candidates = this._getEngineCandidates();
-            for (const baseUrl of candidates) {
-              fetch(`${baseUrl}/api/subscribe`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  id: myId,
-                  subscription: subscriptionJson,
-                  appId: appId || '*',
-                  userId: userId || 'all',
-                  deviceName: detectedName
-                })
-              }).catch(() => {});
-            }
-
-            await fetch(`${this.hubUrl}/api/push/subscribe`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                subscription: subscriptionJson,
-                deviceName: detectedName
-              })
-            }).catch(() => {});
+            await Promise.allSettled(
+              candidates.map(baseUrl =>
+                fetch(`${baseUrl}/api/subscribe`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    id: myId,
+                    subscription: subscriptionJson,
+                    appId: appId || '*',
+                    userId: userId || 'all',
+                    deviceName: detectedName
+                  })
+                }).catch(() => {})
+              )
+            );
 
             lastCloudPushSyncTime = Date.now();
           }
@@ -1110,11 +1081,6 @@
             const sub = await reg.pushManager.getSubscription();
             const ep = (sub && sub.endpoint) || savedEndpoint;
             if (ep) {
-              fetch(`${this.hubUrl}/api/push/unsubscribe`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ endpoint: ep })
-              }).catch(() => {});
               fetch(`${this.hubUrl}/api/unsubscribe`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1153,21 +1119,6 @@
         await this._syncSwDeviceConfig(isEnabled);
       }
 
-      // หากปิดรับแจ้งเตือนจากหลังบ้าน ให้ถอน Subscription ออกจากเซิร์ฟเวอร์ Push ทันทีเพื่อไม่ให้เด้งตอนดับหน้าจอ
-      if (!isEnabled && targetSub && targetSub.endpoint) {
-        fetch(`${this.hubUrl}/api/push/unsubscribe`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ endpoint: targetSub.endpoint })
-        }).catch(() => {});
-      } else if (isEnabled && targetSub && targetSub.endpoint) {
-        fetch(`${this.hubUrl}/api/push/subscribe`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ subscription: targetSub })
-        }).catch(() => {});
-      }
-
       try {
         await fetch(`${this.hubUrl}/api/devices/${encodeURIComponent(deviceId)}`, {
           method: 'PATCH',
@@ -1184,15 +1135,6 @@
      * ลบอุปกรณ์ออกจากระบบจากหน้าหลังบ้าน (Admin)
      */
     async removeDevice(deviceId) {
-      const existing = this.getDevices().find(d => d.id === deviceId);
-      if (existing && existing.subscription && existing.subscription.endpoint) {
-        fetch(`${this.hubUrl}/api/push/unsubscribe`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ endpoint: existing.subscription.endpoint })
-        }).catch(() => {});
-      }
-
       this._addDeletedId(deviceId);
       const devices = this.getDevices().filter(d => d.id !== deviceId);
       this.saveDevices(devices);

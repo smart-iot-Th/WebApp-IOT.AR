@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-power-iot-v33';
+const CACHE_NAME = 'smart-power-iot-v35';
 const SW_CONFIG_CACHE = 'iot-device-config-v1';
 const CLOUD_PUSH_SERVER = 'https://webapp-iot-ar.onrender.com';
 const BUILT_IN_VAPID_PUBLIC_KEY = 'BCurPl0IoT9oe-VY2goysFEKDRfXk9FywYc_EDfl8EUw2NHI8GaJP0t7lr-LHdM3tk9lg7ZXzvriJ2KfkFy_ByU';
@@ -71,7 +71,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
+    caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
       const fetchPromise = fetch(event.request).then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
           const responseToCache = networkResponse.clone();
@@ -124,7 +124,7 @@ function urlBase64ToUint8Array(base64String) {
 // Core Web Push Notification Handler (Wakes up Lock Screen when phone screen is off or app is closed)
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'IoT WebApp แจ้งเตือนใหม่',
+    title: 'Smart Power',
     body: 'คุณมีข้อความแจ้งเตือนใหม่',
     icon: './assets/icons/icon-192.png',
     badge: './assets/icons/icon-192.png',
@@ -190,10 +190,9 @@ self.addEventListener('push', (event) => {
 
       const rawPushTitle = String(payload.rawTitle || payload.title || 'แจ้งเตือนใหม่')
         .replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '')
+        .replace(/^Smart Power\s*[—:-]\s*/i, '')
         .trim();
-      const displayTitle = rawPushTitle.startsWith('Smart Power')
-        ? rawPushTitle
-        : `Smart Power — ${rawPushTitle}`;
+      const displayTitle = rawPushTitle ? `Smart Power: ${rawPushTitle}` : 'Smart Power';
 
       await self.registration.showNotification(displayTitle, options);
 

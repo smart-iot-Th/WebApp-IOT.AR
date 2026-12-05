@@ -74,7 +74,7 @@ const DEFAULT_DB = {
     },
     {
       appId: 'my-webapp',
-      name: 'Smart Power IoT',
+      name: 'Smart Power',
       icon: '⚡',
       color: '#0ea5e9',
       createdAt: '2026-11-09T16:34:39.365Z'

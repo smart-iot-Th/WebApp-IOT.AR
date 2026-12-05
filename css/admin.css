@@ -1,5 +1,5 @@
 /* ============================================================
-   IoT WebApp - Admin Control Center Stylesheet (css/admin.css)
+   Smart Power IoT - Admin Control Center Stylesheet (css/admin.css)
    Clean, Futuristic, Fully Responsive Glassmorphic Dashboard
    ============================================================ */
 
@@ -322,6 +322,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--admin-border);
   padding-bottom: 12px;
@@ -1020,6 +1022,18 @@ input:checked+.admin-slider:before {
 @media (max-width: 768px) {
   .admin-navbar {
     padding: 12px 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .admin-nav-right {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .admin-nav-btn {
+    padding: 6px 10px;
+    font-size: 0.8rem;
   }
 
   .admin-subnav {
@@ -1034,5 +1048,17 @@ input:checked+.admin-slider:before {
   .admin-grid-3,
   .notifyhub-grid-2 {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-nav-left {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .admin-nav-right {
+    width: 100%;
+    justify-content: flex-end;
   }
 }

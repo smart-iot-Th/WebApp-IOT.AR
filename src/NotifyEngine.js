@@ -283,8 +283,11 @@ class NotifyEngine {
       return appMatch && userMatch;
     });
 
-    const cleanRawTitle = String(title || 'แจ้งเตือนใหม่').replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '').trim();
-    const formattedTitle = cleanRawTitle.startsWith('Smart Power') ? cleanRawTitle : `Smart Power — ${cleanRawTitle}`;
+    const cleanRawTitle = String(title || 'แจ้งเตือนใหม่')
+      .replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '')
+      .replace(/^Smart Power\s*[—:-]\s*/i, '')
+      .trim();
+    const formattedTitle = cleanRawTitle ? `Smart Power: ${cleanRawTitle}` : 'Smart Power';
 
     const payload = JSON.stringify({
       id: messageRecord.id,

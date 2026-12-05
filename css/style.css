@@ -3,7 +3,7 @@
    Supports 5 Tabs, Electric Cyan/Emerald Aesthetic & Light/Dark Themes
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap');
+/* Fonts loaded via <link> in index.html */
 
 :root {
   /* Light Theme (Smart Power IoT - Clean Electric Sky & Navy) */
@@ -133,6 +133,11 @@ html, body {
   touch-action: manipulation;
   user-select: none;
   transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+input, textarea, select {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* Mobile App Viewport Container */

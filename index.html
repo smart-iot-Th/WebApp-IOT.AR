@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Smart Power IoT - ระบบวัดพลังงานไฟฟ้า PZEM-004T</title>
   <meta name="description" content="ระบบวัดพลังงานไฟฟ้า PZEM-004T และควบคุมอุปกรณ์อัจฉริยะ Smart Power IoT">
 
@@ -27,9 +27,9 @@
     href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
     rel="stylesheet">
 
-  <link rel="stylesheet" href="css/style.css?v=6.7">
-  <link rel="stylesheet" href="css/components.css?v=6.7">
-  <link rel="stylesheet" href="css/power-ui.css?v=6.7">
+  <link rel="stylesheet" href="css/style.css?v=7.0">
+  <link rel="stylesheet" href="css/components.css?v=7.0">
+  <link rel="stylesheet" href="css/power-ui.css?v=7.0">
 </head>
 
 <body>
@@ -478,7 +478,7 @@
         <header class="notif-page-header">
           <div>
             <h1 class="page-title" style="margin: 0;">การแจ้งเตือน</h1>
-            <p class="notif-summary-sub" id="notifUnreadBadgeText">อ่านครบทั้งหมดแล้ว</p>
+            <p class="notif-summary-sub" id="notifUnreadBadgeText">อ่านครบทุกรายการแล้ว</p>
           </div>
           <div class="notif-header-actions">
             <button type="button" class="btn-notif-ghost" onclick="markAllNotifsAsRead()" title="ทำเครื่องหมายว่าอ่านแล้วทั้งหมด">
@@ -523,7 +523,7 @@
                   <div class="settings-title">แจ้งเตือนหน้าจอล็อค &amp; เสียงเตือน</div>
                   <div class="settings-sub settings-notif-sub">
                     <span class="notif-status-dot-inline offline" id="notifSystemStatusBadge"></span>
-                    <span id="notifStatusText">เครื่องนี้ยังไม่เปิดรับ</span>
+                    <span id="notifStatusText">ยังไม่ได้เปิดรับแจ้งเตือนบนเครื่องนี้</span>
                   </div>
                 </div>
               </div>
@@ -819,47 +819,49 @@
     </main>
 
     <!-- ================= BOTTOM NAVIGATION BAR (5 TABS) ================= -->
-    <nav class="bottom-nav" aria-label="เมนูหลัก">
-      <button type="button" class="nav-item active" data-tab="home">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-        </svg>
-        <span>หน้าแรก</span>
-      </button>
+    <div class="bottom-nav-wrap">
+      <nav class="bottom-nav" aria-label="เมนูหลัก">
+        <button type="button" class="nav-item active" data-tab="home">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span>หน้าแรก</span>
+        </button>
 
-      <button type="button" class="nav-item" data-tab="control">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
-          <line x1="12" y1="2" x2="12" y2="12"></line>
-        </svg>
-        <span>ควบคุม</span>
-      </button>
+        <button type="button" class="nav-item" data-tab="control">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+            <line x1="12" y1="2" x2="12" y2="12"></line>
+          </svg>
+          <span>ควบคุม</span>
+        </button>
 
-      <button type="button" class="nav-item" data-tab="graph">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M3 3v18h18"></path>
-          <path d="M7 14l4-4 4 3 5-6"></path>
-        </svg>
-        <span>กราฟ</span>
-      </button>
+        <button type="button" class="nav-item" data-tab="graph">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 3v18h18"></path>
+            <path d="M7 14l4-4 4 3 5-6"></path>
+          </svg>
+          <span>กราฟ</span>
+        </button>
 
-      <button type="button" class="nav-item" data-tab="notif" style="position: relative;">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-        </svg>
-        <span class="nav-badge" id="navNotifBadge" style="display: none;">0</span>
-        <span>แจ้งเตือน</span>
-      </button>
+        <button type="button" class="nav-item" data-tab="notif" style="position: relative;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span class="nav-badge" id="navNotifBadge" style="display: none;">0</span>
+          <span>แจ้งเตือน</span>
+        </button>
 
-      <button type="button" class="nav-item" data-tab="settings">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-        </svg>
-        <span>ตั้งค่า</span>
-      </button>
-    </nav>
+        <button type="button" class="nav-item" data-tab="settings">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>ตั้งค่า</span>
+        </button>
+      </nav>
+    </div>
   </div>
 
   <!-- ================= MODALS ================= -->
@@ -930,7 +932,7 @@
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
         <button type="button" class="btn-back" style="padding:12px;text-align:center;" onclick="copyS3Url()">📋 คัดลอกลิงก์</button>
-        <a href="http://192.168.1.200/" target="_blank" rel="noopener" class="btn-save-primary" style="margin-top:0;padding:12px;text-align:center;text-decoration:none;display:block;">🌐 เปิดใน Safari</a>
+        <a href="http://192.168.1.200/" target="_blank" rel="noopener" class="btn-save-primary" style="margin-top:0;padding:12px;text-align:center;text-decoration:none;display:block;">🌐 เปิดในเบราว์เซอร์</a>
       </div>
     </div>
   </div>
@@ -953,12 +955,12 @@
   </div>
 
   <!-- Scripts (Preserving NotifyModel + Push + Storage + Firebase + App) -->
-  <script src="sdk/notify-model.js?v=6.2"></script>
-  <script src="js/storage.js?v=6.2"></script>
-  <script src="js/pwa.js?v=6.2"></script>
-  <script src="js/firebase-sync.js?v=6.2"></script>
-  <script src="js/notification.js?v=6.8"></script>
-  <script src="js/app.js?v=6.8"></script>
+  <script src="sdk/notify-model.js?v=7.0"></script>
+  <script src="js/storage.js?v=7.0"></script>
+  <script src="js/pwa.js?v=7.0"></script>
+  <script src="js/firebase-sync.js?v=7.0"></script>
+  <script src="js/notification.js?v=7.0"></script>
+  <script src="js/app.js?v=7.0"></script>
 </body>
 
 </html>

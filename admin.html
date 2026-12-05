@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Smart Power IoT - ศูนย์ควบคุมและจัดการระบบหลังบ้าน (Admin Control Center)</title>
 
   <link rel="icon" type="image/png" href="assets/icons/favicon.png">
@@ -17,7 +17,7 @@
     href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
     rel="stylesheet">
 
-  <link rel="stylesheet" href="css/admin.css?v=1.0">
+  <link rel="stylesheet" href="css/admin.css?v=7.0">
 </head>
 
 <body>
@@ -132,12 +132,11 @@
           <div class="admin-grid-3" style="margin-bottom: 0;">
             <div>
               <div class="admin-input-label">ชื่ออุปกรณ์ / Node ID:</div>
-              <div style="font-weight: 600; color: var(--admin-text-title);" id="esp32DeviceName">ตู้ควบคุมและเซนเซอร์
-                IoT (esp32-zone1)</div>
+              <div style="font-weight: 600; color: var(--admin-text-title);" id="esp32DeviceName">กำลังโหลด...</div>
             </div>
             <div>
               <div class="admin-input-label">IP Address ล่าสุด:</div>
-              <div style="font-weight: 600; color: var(--admin-text-title);" id="esp32Ip">127.0.0.1</div>
+              <div style="font-weight: 600; color: var(--admin-text-title);" id="esp32Ip">--</div>
             </div>
             <div>
               <div class="admin-input-label">รับสัญญาณล่าสุดเมื่อ:</div>
@@ -717,7 +716,7 @@
               <div class="admin-card-title">
                 <span>🔥 Firebase Realtime Database (24/7 Cloud)</span>
               </div>
-              <span class="admin-status-pill online" id="adminFirebaseStatusPill">เชื่อมต่อแล้ว</span>
+              <span class="admin-status-pill offline" id="adminFirebaseStatusPill">ยังไม่ได้ตั้งค่า</span>
             </div>
             <p style="font-size: 0.82rem; color: var(--admin-text-muted); margin-bottom: 12px;">
               ใช้สำหรับซิงค์ข้อมูลระหว่างมือถือและบอร์ด ESP32 ผ่านอินเทอร์เน็ตตลอด 24 ชม. ทั่วโลก
@@ -750,7 +749,7 @@
                 value="https://webapp-iot-ar.onrender.com/api/esp32/telemetry">
             </div>
             <button type="button" class="admin-btn outline"
-              onclick="copyToClipboard('https://webapp-iot-ar.onrender.com/api/esp32/telemetry')">
+              onclick="copyToClipboard(document.getElementById('adminEsp32EndpointUrl').value)">
               📋 คัดลอก URL
             </button>
           </div>
@@ -770,7 +769,7 @@
               <div class="admin-input-group">
                 <label class="admin-input-label">VAPID Public Key (กุญแจสาธารณะสำหรับมือถือ):</label>
                 <input type="text" id="adminVapidKeyDisplay" class="admin-input" readonly
-                  value="BCGnkh_R4WHFuT6J7UrfwJGCzZWHSRsaNO_1mpnTayUTyMVxiWeXxLaACGmePZTk6FqPlBfRU0wWaQZ_CYYhG54">
+                  value="" placeholder="กำลังโหลด VAPID Public Key...">
               </div>
               <button type="button" class="admin-btn outline"
                 onclick="copyToClipboard(document.getElementById('adminVapidKeyDisplay').value)">
@@ -873,9 +872,8 @@
     </main>
   </div>
 
-  <script src="sdk/notify-model.js?v=6.8"></script>
-  <script src="js/storage.js?v=6.8"></script>
-  <script src="js/admin.js?v=6.8"></script>
+  <script src="sdk/notify-model.js?v=7.0"></script>
+  <script src="js/admin.js?v=7.0"></script>
 </body>
 
 </html>
