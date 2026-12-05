@@ -237,9 +237,25 @@
       if (typeof window === 'undefined' || !('Notification' in window)) return false;
       if (Notification.permission !== 'granted') return false;
 
+      const cleanTopic = String(title || '')
+        .replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '')
+        .replace(/^Smart Power\s*[—:-]\s*/i, '')
+        .trim();
+      const cleanBody = String(body || '').trim();
+      const isMeaningfulTopic = Boolean(
+        cleanTopic &&
+        cleanTopic !== 'Smart Power' &&
+        cleanTopic !== 'แจ้งเตือนใหม่'
+      );
+      const formattedBody = isMeaningfulTopic
+        ? (cleanBody
+            ? (cleanBody.includes(cleanTopic) ? cleanBody : `${cleanTopic} — ${cleanBody}`)
+            : cleanTopic)
+        : (cleanBody || 'มีการแจ้งเตือนใหม่');
+
       const uniqueTag = meta.id || ('iot-local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6));
       const options = {
-        body: body || '',
+        body: formattedBody,
         icon: './assets/icons/icon-192.png',
         badge: './assets/icons/icon-192.png',
         vibrate: [250, 100, 250, 100, 350],
@@ -257,14 +273,14 @@
         if ('serviceWorker' in navigator) {
           const reg = await navigator.serviceWorker.getRegistration();
           if (reg && typeof reg.showNotification === 'function') {
-            await reg.showNotification(title, options);
+            await reg.showNotification('Smart Power', options);
             return true;
           }
         }
       } catch (_) {}
 
       try {
-        new Notification(title, options);
+        new Notification('Smart Power', options);
         return true;
       } catch (_) {
         return false;

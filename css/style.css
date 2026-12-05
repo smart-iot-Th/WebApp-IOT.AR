@@ -161,7 +161,7 @@ input, textarea, select {
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: calc(max(var(--sab), 10px) + 82px);
+  padding-bottom: calc(var(--sab) * 0.5 + 72px);
   padding-top: calc(max(var(--sat), 0px) + 16px);
 }
 
@@ -307,7 +307,7 @@ input, textarea, select {
   left: 0;
   right: 0;
   z-index: 100;
-  padding-bottom: max(var(--sab), 10px);
+  padding-bottom: calc(var(--sab) * 0.5 + 6px);
   background: var(--bg-nav);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -319,7 +319,7 @@ input, textarea, select {
   display: flex;
   align-items: center;
   justify-content: space-around;
-  padding: 8px 10px 6px 10px;
+  padding: 6px 8px 0 8px;
 }
 
 .nav-item {
@@ -327,8 +327,8 @@ input, textarea, select {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 6px 2px;
+  gap: 3px;
+  padding: 4px 2px 2px 2px;
   background: transparent;
   border: none;
   color: var(--text-muted);
@@ -491,11 +491,11 @@ input, textarea, select {
   }
 
   .bottom-nav {
-    padding: 6px 4px 4px 4px;
+    padding: 6px 4px 0 4px;
   }
 
   .nav-item {
-    padding: 4px 1px;
+    padding: 3px 1px 1px 1px;
     gap: 2px;
   }
 

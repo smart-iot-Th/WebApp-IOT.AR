@@ -283,19 +283,29 @@ class NotifyEngine {
       return appMatch && userMatch;
     });
 
-    const cleanRawTitle = String(title || 'แจ้งเตือนใหม่')
+    const cleanRawTitle = String(title || '')
       .replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '')
       .replace(/^Smart Power\s*[—:-]\s*/i, '')
       .trim();
-    const formattedTitle = cleanRawTitle ? `Smart Power: ${cleanRawTitle}` : 'Smart Power';
+    const cleanBody = String(body || '').trim();
+    const isMeaningfulTopic = Boolean(
+      cleanRawTitle &&
+      cleanRawTitle !== 'Smart Power' &&
+      cleanRawTitle !== 'แจ้งเตือนใหม่'
+    );
+    const pushBody = isMeaningfulTopic
+      ? (cleanBody
+          ? (cleanBody.includes(cleanRawTitle) ? cleanBody : `${cleanRawTitle} — ${cleanBody}`)
+          : cleanRawTitle)
+      : (cleanBody || 'มีการแจ้งเตือนใหม่');
 
     const payload = JSON.stringify({
       id: messageRecord.id,
       appId: app.appId,
       appName: 'Smart Power',
-      title: formattedTitle,
-      rawTitle: cleanRawTitle,
-      body,
+      title: 'Smart Power',
+      rawTitle: cleanRawTitle || 'แจ้งเตือนใหม่',
+      body: pushBody,
       icon,
       badge: './assets/icons/icon-192.png',
       url: url || './index.html?tab=notif',

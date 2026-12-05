@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-power-iot-v35';
+const CACHE_NAME = 'smart-power-iot-v36';
 const SW_CONFIG_CACHE = 'iot-device-config-v1';
 const CLOUD_PUSH_SERVER = 'https://webapp-iot-ar.onrender.com';
 const BUILT_IN_VAPID_PUBLIC_KEY = 'BCurPl0IoT9oe-VY2goysFEKDRfXk9FywYc_EDfl8EUw2NHI8GaJP0t7lr-LHdM3tk9lg7ZXzvriJ2KfkFy_ByU';
@@ -170,8 +170,18 @@ self.addEventListener('push', (event) => {
       // ใช้ unique tag ทุกครั้ง เพื่อให้ iOS และ Android ปลุกหน้าจอล็อคและส่งเสียงเตือนทุกข้อความ ไม่ถูกยุบรวมเงียบๆ
       const uniqueTag = `iot-push-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
+      const rawPushTitle = String(payload.rawTitle || payload.title || '')
+        .replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '')
+        .replace(/^Smart Power(\s*IoT)?\s*[—:-]?\s*/i, '')
+        .trim();
+      const isGenericTitle = !rawPushTitle || /^(แจ้งเตือนใหม่|smart power(\s*iot)?)$/i.test(rawPushTitle);
+      const bodyAlreadyHasTitle = !isGenericTitle && cleanBody.toLowerCase().includes(rawPushTitle.toLowerCase());
+      const finalBody = (!isGenericTitle && !bodyAlreadyHasTitle)
+        ? (cleanBody ? `${rawPushTitle}: ${cleanBody}` : rawPushTitle)
+        : (cleanBody || 'คุณมีข้อความแจ้งเตือนใหม่');
+
       const options = {
-        body: cleanBody,
+        body: finalBody,
         icon: resolvedIcon,
         badge: resolvedBadge,
         vibrate: [300, 100, 300, 100, 400],
@@ -188,13 +198,7 @@ self.addEventListener('push', (event) => {
         }
       };
 
-      const rawPushTitle = String(payload.rawTitle || payload.title || 'แจ้งเตือนใหม่')
-        .replace(/^\[(Web App ของฉัน|IoT WebApp|Smart Power IoT|Smart Power)\]\s*/i, '')
-        .replace(/^Smart Power\s*[—:-]\s*/i, '')
-        .trim();
-      const displayTitle = rawPushTitle ? `Smart Power: ${rawPushTitle}` : 'Smart Power';
-
-      await self.registration.showNotification(displayTitle, options);
+      await self.registration.showNotification('Smart Power', options);
 
       const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       clientList.forEach((client) => {
