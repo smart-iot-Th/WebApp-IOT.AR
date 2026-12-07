@@ -63,6 +63,16 @@ let pendingWriteReason = 'SmartPowerWebApp';
 let lastS3FileBackfill = 0;
 let s3SyncInFlight = false;
 
+// GitHub Persistent 30-Day History Store (data/history.json)
+const GITHUB_HISTORY_PATH = 'data/history.json';
+const MIN_VALID_EPOCH_MS = 1704067200000; // 2024-01-01T00:00:00Z
+let historyFileSha = null;
+let historyDirty = false;
+let historyHydratedFromGithub = false;
+let historyFlushInFlight = false;
+let historyFlushTimer = null;
+let historyPendingOverwrite = false;
+
 async function fetchWithTimeout(resource, options = {}, timeoutMs = 8000) {
   const controller = new AbortController();
   const tid = setTimeout(() => controller.abort(), timeoutMs);
@@ -239,7 +249,243 @@ function appendHistoryPoint(db, point, minIntervalMs = 90000) {
     if (db.history.length > 1100) {
       db.history = compactHistoryMultiRes(db.history, Date.now());
     }
+    historyDirty = true;
   }
+}
+
+function normalizeHistoryRecord(raw, now = Date.now()) {
+  if (!raw || typeof raw !== 'object') return null;
+  const tsRaw = raw.time !== undefined ? raw.time : (raw.ts !== undefined ? raw.ts : raw.t);
+  if (tsRaw === undefined || tsRaw === null || tsRaw === '') return null;
+  const tsNum = Number(tsRaw);
+  if (!Number.isFinite(tsNum) || tsNum <= 0) return null;
+  const tsMs = tsNum > 1e12 ? Math.round(tsNum) : Math.round(tsNum * 1000);
+  if (tsMs < MIN_VALID_EPOCH_MS || tsMs > now + 300000) return null;
+
+  const src = (raw.data && typeof raw.data === 'object') ? raw.data : raw;
+  const vRaw = src.voltage !== undefined ? src.voltage : src.v;
+  if (vRaw === undefined || vRaw === null) return null;
+
+  const point = {
+    time: tsMs,
+    voltage: Number(vRaw),
+    current: Number(src.current !== undefined ? src.current : (src.a ?? 0)),
+    power: Number(src.power !== undefined ? src.power : (src.w ?? 0)),
+    energy: Number(src.energy !== undefined ? src.energy : (src.e ?? 0)),
+    frequency: Number(src.frequency !== undefined ? src.frequency : (src.f ?? 0)),
+    pf: Number(src.pf !== undefined ? src.pf : 0)
+  };
+
+  if (!isPzemReadingSane(point)) return null;
+  const isOutageZero = point.voltage === 0 && point.power === 0 && point.frequency === 0;
+  if (!(point.voltage > 0 || src.pzem_valid === true || isOutageZero)) return null;
+  return point;
+}
+
+async function fetchGithubHistoryFile() {
+  const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${GITHUB_HISTORY_PATH}?ref=${BRIDGE_CFG.githubBranch}`;
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'SmartPowerIoT-Server'
+  };
+  if (BRIDGE_CFG.githubToken) {
+    headers['Authorization'] = `Bearer ${BRIDGE_CFG.githubToken}`;
+  }
+
+  try {
+    const res = await fetchWithTimeout(apiUrl, { headers, cache: 'no-store' }, 10000);
+    if (res.status === 404) {
+      return { exists: false, sha: null, history: [] };
+    }
+    if (res.ok) {
+      const meta = await res.json();
+      let decoded = '';
+      if (meta && meta.content) {
+        decoded = Buffer.from(meta.content, 'base64').toString('utf8');
+      } else if (meta && meta.download_url) {
+        const rawRes = await fetchWithTimeout(meta.download_url, { cache: 'no-store' }, 10000);
+        if (rawRes.ok) decoded = await rawRes.text();
+      }
+      if (decoded) {
+        const parsed = JSON.parse(decoded);
+        const rawArr = Array.isArray(parsed.history) ? parsed.history : (Array.isArray(parsed.points) ? parsed.points : (Array.isArray(parsed) ? parsed : []));
+        const now = Date.now();
+        const normalized = rawArr.map(r => normalizeHistoryRecord(r, now)).filter(Boolean);
+        return { exists: true, sha: meta.sha || null, history: normalized };
+      }
+    }
+  } catch (_) {}
+
+  // Read-only raw.githubusercontent.com fallback
+  try {
+    const rawUrl = `https://raw.githubusercontent.com/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/${BRIDGE_CFG.githubBranch}/${GITHUB_HISTORY_PATH}`;
+    const rawRes = await fetchWithTimeout(rawUrl, { cache: 'no-store' }, 10000);
+    if (rawRes.status === 404) return { exists: false, sha: null, history: [] };
+    if (rawRes.ok) {
+      const parsed = await rawRes.json();
+      const rawArr = Array.isArray(parsed.history) ? parsed.history : (Array.isArray(parsed.points) ? parsed.points : (Array.isArray(parsed) ? parsed : []));
+      const now = Date.now();
+      const normalized = rawArr.map(r => normalizeHistoryRecord(r, now)).filter(Boolean);
+      return { exists: true, sha: null, history: normalized };
+    }
+  } catch (_) {}
+
+  return null;
+}
+
+async function hydrateHistoryFromGithub() {
+  try {
+    const fetched = await fetchGithubHistoryFile();
+    if (!fetched) return;
+    if (fetched.sha) historyFileSha = fetched.sha;
+
+    const db = readDb();
+    if (fetched.exists && fetched.history.length > 0) {
+      const merged = [...(db.history || []), ...fetched.history];
+      db.history = compactHistoryMultiRes(merged, Date.now());
+      writeDb(db);
+      historyHydratedFromGithub = true;
+      broadcastSSE('history_updated', { historyCount: db.history.length, hydratedFromGithub: true });
+      console.log(`[History GitHub] ✅ Hydrated ${fetched.history.length} pts -> merged ${db.history.length} pts from ${GITHUB_HISTORY_PATH}`);
+    } else if (!fetched.exists) {
+      historyHydratedFromGithub = true;
+      if (Array.isArray(db.history) && db.history.length > 0 && BRIDGE_CFG.githubToken) {
+        console.log(`[History GitHub] ℹ️ ${GITHUB_HISTORY_PATH} not found yet; seeding ${db.history.length} local pts...`);
+        scheduleHistoryFlush(8000);
+      }
+    }
+  } catch (err) {
+    console.warn('[History GitHub] Hydrate error:', err.message);
+  }
+}
+
+async function persistHistoryToGithub(force = false, isOverwrite = false) {
+  if (!BRIDGE_CFG.githubToken) return false;
+  if (!force && !historyDirty) return false;
+  if (historyFlushInFlight) {
+    scheduleHistoryFlush(5000, isOverwrite);
+    return false;
+  }
+
+  historyFlushInFlight = true;
+  const overwrite = Boolean(isOverwrite || historyPendingOverwrite);
+
+  try {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const db = readDb();
+        let currentHistory = Array.isArray(db.history) ? db.history : [];
+
+        if (!historyFileSha || attempt > 1) {
+          const remote = await fetchGithubHistoryFile();
+          if (remote && remote.exists) {
+            historyFileSha = remote.sha;
+            if (!overwrite && remote.history.length > 0) {
+              currentHistory = compactHistoryMultiRes([...remote.history, ...currentHistory], Date.now());
+              db.history = currentHistory;
+              writeDb(db);
+            }
+          }
+        }
+
+        const compacted = (overwrite && currentHistory.length === 0)
+          ? []
+          : compactHistoryMultiRes(currentHistory, Date.now());
+
+        const nowIso = new Date().toISOString();
+        const snapshot = {
+          version: 1,
+          updatedAt: nowIso,
+          updatedBy: (process.env.RENDER || process.env.RENDER_EXTERNAL_URL) ? 'render-server' : 'local-server',
+          count: compacted.length,
+          history: compacted
+        };
+
+        const encoded = Buffer.from(JSON.stringify(snapshot), 'utf8').toString('base64');
+        const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${GITHUB_HISTORY_PATH}`;
+        const bodyObj = {
+          message: `SmartPower: Sync 30-day history (${compacted.length} pts) [skip ci] [silent] [no-notify]`,
+          content: encoded,
+          branch: BRIDGE_CFG.githubBranch,
+          committer: {
+            name: 'github-actions[bot]',
+            email: '41898282+github-actions[bot]@users.noreply.github.com'
+          }
+        };
+        if (historyFileSha) bodyObj.sha = historyFileSha;
+
+        const putRes = await fetchWithTimeout(apiUrl, {
+          method: 'PUT',
+          headers: {
+            'Accept': 'application/vnd.github+json',
+            'Authorization': `Bearer ${BRIDGE_CFG.githubToken}`,
+            'Content-Type': 'application/json',
+            'User-Agent': 'SmartPowerIoT-Server'
+          },
+          body: JSON.stringify(bodyObj)
+        }, 10000);
+
+        if (putRes.ok) {
+          const result = await putRes.json();
+          if (result && result.content && result.content.sha) {
+            historyFileSha = result.content.sha;
+          }
+          historyDirty = false;
+          historyPendingOverwrite = false;
+          historyHydratedFromGithub = true;
+          console.log(`[History GitHub] ✅ Persisted ${compacted.length} pts to ${GITHUB_HISTORY_PATH}`);
+          return true;
+        } else if ((putRes.status === 409 || putRes.status === 422) && attempt === 1) {
+          console.log(`[History GitHub] ↻ SHA conflict (${putRes.status}), merging remote history and retrying...`);
+          historyFileSha = null;
+          continue;
+        } else {
+          const errTxt = await putRes.text();
+          console.warn(`[History GitHub] ⚠️ Persist failed (${putRes.status}):`, errTxt.slice(0, 140));
+          return false;
+        }
+      } catch (err) {
+        console.warn('[History GitHub] Persist error:', err.message);
+        return false;
+      }
+    }
+    return false;
+  } finally {
+    historyFlushInFlight = false;
+  }
+}
+
+function scheduleHistoryFlush(delayMs = 25000, isOverwrite = false) {
+  historyDirty = true;
+  if (isOverwrite) historyPendingOverwrite = true;
+  if (!BRIDGE_CFG.githubToken) return;
+
+  if (delayMs <= 0) {
+    if (historyFlushTimer) {
+      clearTimeout(historyFlushTimer);
+      historyFlushTimer = null;
+    }
+    persistHistoryToGithub(true, historyPendingOverwrite).catch(() => {});
+    return;
+  }
+
+  if (historyFlushTimer) clearTimeout(historyFlushTimer);
+  historyFlushTimer = setTimeout(() => {
+    historyFlushTimer = null;
+    persistHistoryToGithub(false, historyPendingOverwrite).catch(() => {});
+  }, delayMs);
+}
+
+function startHistoryPersistenceScheduler() {
+  setTimeout(() => {
+    hydrateHistoryFromGithub().catch(() => {});
+  }, 500);
+
+  setInterval(() => {
+    if (historyDirty) {
+      persistHistoryToGithub(false, historyPendingOverwrite).catch(() => {});
+    }
+  }, 12 * 60 * 1000);
 }
 
 const MIME_TYPES = {
@@ -559,7 +805,7 @@ async function forwardEventToS3(eventType, relays, telemetry = {}) {
   } catch (_) {}
 }
 
-const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BODY_BYTES = 512 * 1024;
 
 function parseRequestBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
@@ -572,7 +818,7 @@ function parseRequestBody(req, maxBytes = MAX_BODY_BYTES) {
       totalBytes += chunk.length;
       if (totalBytes > maxBytes) {
         settled = true;
-        const err = new Error('Payload too large (max 256KB)');
+        const err = new Error('Payload too large (max 512KB)');
         err.statusCode = 413;
         req.pause();
         reject(err);
@@ -852,12 +1098,90 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 8.0 Get Range-Filtered Persistent History (GET /api/history?range=24h|7d|30d|all)
+  if (req.method === 'GET' && pathname === '/api/history') {
+    const db = readDb();
+    const rangeParam = (url.searchParams.get('range') || 'all').toLowerCase();
+    const now = Date.now();
+    const rangeMsMap = {
+      '24h': 24 * 3600 * 1000,
+      '7d': 7 * 24 * 3600 * 1000,
+      '30d': 30 * 24 * 3600 * 1000
+    };
+    const windowMs = rangeMsMap[rangeParam] || null;
+    const cutoff = windowMs ? (now - windowMs) : 0;
+
+    const clean = sanitizeHistoryArray(db.history || [])
+      .filter(h => h.time >= cutoff)
+      .sort((a, b) => a.time - b.time);
+
+    const oldest = clean.length > 0 ? clean[0].time : null;
+    const newest = clean.length > 0 ? clean[clean.length - 1].time : null;
+
+    sendJson(res, 200, {
+      success: true,
+      range: windowMs ? rangeParam : 'all',
+      count: clean.length,
+      oldest,
+      newest,
+      hydratedFromGithub: historyHydratedFromGithub,
+      history: clean
+    });
+    return;
+  }
+
+  // 8.0.1 Batch History Sync & Deduplication from ESP32-S3 CloudForwarder (POST /api/history/sync)
+  if (req.method === 'POST' && pathname === '/api/history/sync') {
+    try {
+      const payload = await parseRequestBody(req);
+      const rawList = Array.isArray(payload.records)
+        ? payload.records.slice(0, 200)
+        : (Array.isArray(payload) ? payload.slice(0, 200) : [payload]);
+
+      const now = Date.now();
+      let accepted = 0;
+      let rejected = 0;
+      const validPoints = [];
+
+      for (const rec of rawList) {
+        const pt = normalizeHistoryRecord(rec, now);
+        if (pt) {
+          validPoints.push(pt);
+          accepted++;
+        } else {
+          rejected++;
+        }
+      }
+
+      const db = readDb();
+      if (validPoints.length > 0) {
+        const merged = [...(db.history || []), ...validPoints];
+        db.history = compactHistoryMultiRes(merged, now);
+        writeDb(db);
+        scheduleHistoryFlush(25000);
+        broadcastSSE('history_updated', { historyCount: db.history.length, syncedCount: accepted });
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        received: rawList.length,
+        accepted,
+        rejected,
+        totalPoints: Array.isArray(db.history) ? db.history.length : 0
+      });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message || 'Invalid JSON payload' });
+    }
+    return;
+  }
+
   // 8.1 Clear All Graph History (DELETE /api/history or POST /api/history/clear)
   if ((req.method === 'DELETE' && pathname === '/api/history') || (req.method === 'POST' && pathname === '/api/history/clear')) {
     const db = readDb();
     const removedCount = Array.isArray(db.history) ? db.history.length : 0;
     db.history = [];
     writeDb(db);
+    scheduleHistoryFlush(0, true);
     broadcastSSE('history_cleared', { removedCount, clearedAt: Date.now() });
     sendJson(res, 200, { success: true, removedCount, history: [] });
     return;
@@ -870,6 +1194,7 @@ const server = http.createServer(async (req, res) => {
     db.history = sanitizeHistoryArray(db.history || []);
     const removedCount = before - db.history.length;
     writeDb(db);
+    if (removedCount > 0) scheduleHistoryFlush(0, true);
     broadcastSSE('history_updated', { historyCount: db.history.length, removedCount });
     sendJson(res, 200, { success: true, before, after: db.history.length, removedCount });
     return;
@@ -877,12 +1202,15 @@ const server = http.createServer(async (req, res) => {
 
   // 9. Health Check
   if (req.method === 'GET' && pathname === '/api/health') {
+    const db = readDb();
     sendJson(res, 200, {
       status: 'alive',
       app: 'Smart Power IoT (PZEM-004T Fast SSE)',
       githubTwoWay: Boolean(BRIDGE_CFG.githubToken),
       s3Online: liveS3Status.online,
       sseClients: sseClients.size,
+      historyPoints: Array.isArray(db.history) ? db.history.length : 0,
+      historyHydrated: historyHydratedFromGithub,
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString()
     });
@@ -895,40 +1223,44 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && (pathname === '/api/esp32/telemetry' || pathname === '/api/telemetry')) {
     try {
       const payload = await parseRequestBody(req);
+      const src = (payload && payload.data && typeof payload.data === 'object') ? payload.data : payload;
       const db = readDb();
       const now = Date.now();
 
       const incomingTelemetry = {
-        voltage: payload.voltage !== undefined ? Number(payload.voltage) : db.telemetry.voltage,
-        current: payload.current !== undefined ? Number(payload.current) : db.telemetry.current,
-        power: payload.power !== undefined ? Number(payload.power) : db.telemetry.power,
-        energy: payload.energy !== undefined ? Number(payload.energy) : db.telemetry.energy,
-        frequency: payload.frequency !== undefined ? Number(payload.frequency) : db.telemetry.frequency,
-        pf: payload.pf !== undefined ? Number(payload.pf) : db.telemetry.pf
+        voltage: src.voltage !== undefined ? Number(src.voltage) : db.telemetry.voltage,
+        current: src.current !== undefined ? Number(src.current) : db.telemetry.current,
+        power: src.power !== undefined ? Number(src.power) : db.telemetry.power,
+        energy: src.energy !== undefined ? Number(src.energy) : db.telemetry.energy,
+        frequency: src.frequency !== undefined ? Number(src.frequency) : db.telemetry.frequency,
+        pf: src.pf !== undefined ? Number(src.pf) : db.telemetry.pf
       };
 
       const readingSane = isPzemReadingSane(incomingTelemetry);
+      const rssiVal = src.rssi !== undefined ? src.rssi : payload.rssi;
+      const uptimeVal = src.uptime_sec !== undefined ? src.uptime_sec : payload.uptime_sec;
+      const pzemValidVal = src.pzem_valid !== undefined ? src.pzem_valid : payload.pzem_valid;
       if (readingSane) {
         db.telemetry = {
           ...incomingTelemetry,
-          pzem_valid: payload.pzem_valid !== undefined ? Boolean(payload.pzem_valid) : true,
-          rssi: payload.rssi !== undefined ? Number(payload.rssi) : db.telemetry.rssi,
-          uptime_sec: payload.uptime_sec !== undefined ? Number(payload.uptime_sec) : db.telemetry.uptime_sec,
+          pzem_valid: pzemValidVal !== undefined ? Boolean(pzemValidVal) : true,
+          rssi: rssiVal !== undefined ? Number(rssiVal) : db.telemetry.rssi,
+          uptime_sec: uptimeVal !== undefined ? Number(uptimeVal) : db.telemetry.uptime_sec,
           timestamp: now
         };
       } else {
         console.warn(`[EMI-Filter] Rejected abnormal POST telemetry: V=${incomingTelemetry.voltage} A=${incomingTelemetry.current} W=${incomingTelemetry.power} kWh=${incomingTelemetry.energy} Hz=${incomingTelemetry.frequency} PF=${incomingTelemetry.pf}`);
-        db.telemetry.rssi = payload.rssi !== undefined ? Number(payload.rssi) : db.telemetry.rssi;
-        db.telemetry.uptime_sec = payload.uptime_sec !== undefined ? Number(payload.uptime_sec) : db.telemetry.uptime_sec;
+        db.telemetry.rssi = rssiVal !== undefined ? Number(rssiVal) : db.telemetry.rssi;
+        db.telemetry.uptime_sec = uptimeVal !== undefined ? Number(uptimeVal) : db.telemetry.uptime_sec;
         db.telemetry.timestamp = now;
       }
 
       db.device = db.device || {};
       db.device.lastSeen = now;
-      db.device.ip = payload.ip_address || req.socket.remoteAddress || req.headers['x-forwarded-for'];
-      if (payload.rssi !== undefined) db.device.rssi = Number(payload.rssi);
-      if (payload.uptime_sec !== undefined) db.device.uptime_sec = Number(payload.uptime_sec);
-      if (payload.deviceId) db.device.id = payload.deviceId;
+      db.device.ip = src.ip_address || payload.ip_address || req.socket.remoteAddress || req.headers['x-forwarded-for'];
+      if (rssiVal !== undefined) db.device.rssi = Number(rssiVal);
+      if (uptimeVal !== undefined) db.device.uptime_sec = Number(uptimeVal);
+      if (payload.deviceId || payload.dev) db.device.id = payload.deviceId || payload.dev;
 
       if (readingSane) {
         appendHistoryPoint(db, {
@@ -1375,7 +1707,7 @@ function startS3LocalServerSync() {
                   const expRes = await fetchWithTimeout(`${BRIDGE_CFG.s3ServerUrl}/api/v1/export?file=${encodeURIComponent(fname)}`, {
                     headers: { 'X-API-Key': BRIDGE_CFG.s3ApiKey },
                     cache: 'no-store'
-                  }, 10000);
+                  }, 15000);
                   if (!expRes.ok) continue;
                   const text = await expRes.text();
                   const lines = text.split('\n');
@@ -1405,6 +1737,7 @@ function startS3LocalServerSync() {
                 if (imported > 0) {
                   db.history = compactHistoryMultiRes(merged, Date.now());
                   writeDb(db);
+                  scheduleHistoryFlush(5000);
                   broadcastStateUpdate(db);
                   console.log(`[ESP32-S3 Backfill] ✅ นำเข้าข้อมูลย้อนหลังจาก LittleFS (${ndjsonFiles.join(', ')}) จำนวน ${imported} รายการ -> คงเหลือหลังบีบอัด ${db.history.length} จุด`);
                 }
@@ -1554,6 +1887,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`☁️ GitHub 2-Way:   ${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo} (${BRIDGE_CFG.githubToken ? 'ACTIVE (ETag 2.5s)' : 'READ-ONLY'})`);
   console.log(`💾 ESP32-S3 Sync:  ${BRIDGE_CFG.s3ServerUrl}`);
   console.log(`=======================================================`);
+  startHistoryPersistenceScheduler();
   startGitHubTelemetryPoller();
   startS3LocalServerSync();
   startAutoTunnel();

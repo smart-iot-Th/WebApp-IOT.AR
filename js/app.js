@@ -9,6 +9,7 @@
 const CLOUD_API_ORIGIN = 'https://webapp-iot-ar.onrender.com';
 const GITHUB_API_STATE_URL = 'https://api.github.com/repos/smart-iot-Th/Server-ESP32/contents/data/state.json';
 const GITHUB_RAW_STATE_URL = 'https://raw.githubusercontent.com/smart-iot-Th/Server-ESP32/main/data/state.json';
+const GITHUB_RAW_HISTORY_URL = 'https://raw.githubusercontent.com/smart-iot-Th/Server-ESP32/main/data/history.json';
 const STORAGE_GH_TOKEN_KEY = 'smartpower_gh_pat';
 const STORAGE_CACHED_HUB_KEY = 'smartpower_cached_hub_v1';
 
@@ -23,6 +24,8 @@ let lastDirectGhFetchAt = 0;
 let lastDirectGhEtag = null;
 let lastDirectGhCached = null;
 let telemetryFetchInFlight = null;
+const historyRangeFetchAt = {};
+let historyFetchInFlight = null;
 
 // Mutation Hold Guard (prevents stale polls from snapping toggles back after user taps)
 const relayHoldUntil = { relay1: 0, relay2: 0, relay3: 0, relay4: 0 };
@@ -447,7 +450,18 @@ document.addEventListener('DOMContentLoaded', () => {
   initThresholdLabels();
   updateGithubTokenStatusUI(true);
   renderScheduleList();
+
+  // Instant chart hydration from localStorage cache before first network poll finishes
+  const cachedHistory = FarmStorage.getHistoryCache ? FarmStorage.getHistoryCache() : [];
+  if (cachedHistory.length > 0) {
+    window.latestEsp32Data = { online: false, telemetry: {}, history: cachedHistory };
+    if (window.renderAllEsp32Charts) {
+      window.renderAllEsp32Charts(cachedHistory, false, {});
+    }
+  }
+
   startEsp32Polling();
+  fetchHistoryForRange(currentChartRange, true);
   if (window.IoTFirebase) {
     const input = document.getElementById('firebaseDbUrlInput');
     if (input) input.value = window.IoTFirebase.getUrl();
@@ -520,6 +534,8 @@ function connectRealtimeStream(origin) {
     });
 
     sseSource.addEventListener('history_cleared', () => {
+      if (FarmStorage.clearHistoryCache) FarmStorage.clearHistoryCache();
+      Object.keys(historyRangeFetchAt).forEach(k => delete historyRangeFetchAt[k]);
       if (window.latestEsp32Data) {
         window.latestEsp32Data.history = [];
       }
@@ -531,6 +547,7 @@ function connectRealtimeStream(origin) {
 
     sseSource.addEventListener('history_updated', () => {
       fetchEsp32Telemetry();
+      fetchHistoryForRange(currentChartRange, true);
     });
 
     sseSource.onerror = () => {
@@ -1160,6 +1177,92 @@ window.renderAllEsp32Charts = function(history, isOnline, telemetry = {}) {
   });
 };
 
+function mergeHistoryPoints(existing, incoming) {
+  const now = Date.now();
+  const cutoff = now - 30 * 24 * 3600 * 1000;
+  const buckets = new Map();
+
+  const ingest = (arr) => {
+    if (!Array.isArray(arr)) return;
+    for (const p of arr) {
+      if (!isSaneHistoryPoint(p)) continue;
+      const t = Number(p.time);
+      if (!Number.isFinite(t) || t < cutoff || t > now + 60000) continue;
+      const key = Math.floor(t / 60000);
+      const prev = buckets.get(key);
+      if (!prev || t >= Number(prev.time)) {
+        buckets.set(key, {
+          time: t,
+          voltage: Number(p.voltage || 0),
+          current: Number(p.current || 0),
+          power: Number(p.power || 0),
+          energy: Number(p.energy || 0),
+          frequency: Number(p.frequency || 0),
+          pf: Number(p.pf || 0)
+        });
+      }
+    }
+  };
+
+  ingest(existing);
+  ingest(incoming);
+  return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
+}
+
+async function fetchHistoryForRange(range = currentChartRange, force = false) {
+  const safeRange = ['24h', '7d', '30d', 'all'].includes(range) ? range : '24h';
+  const now = Date.now();
+  if (!force && historyRangeFetchAt[safeRange] && (now - historyRangeFetchAt[safeRange] < 30000)) {
+    return;
+  }
+  if (historyFetchInFlight) return historyFetchInFlight;
+
+  historyFetchInFlight = (async () => {
+    try {
+      const origin = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+      const apiUrl = origin ? `${origin}/api/history?range=${safeRange}` : `/api/history?range=${safeRange}`;
+      let fetchedList = null;
+
+      const apiRes = await tryFetchJson(apiUrl, 6000);
+      if (apiRes && Array.isArray(apiRes.history) && apiRes.history.length > 0) {
+        fetchedList = apiRes.history;
+      }
+
+      // Fallback to raw GitHub persistent history.json (0 API rate-limit) if Hub is unreachable or empty
+      if (!fetchedList || fetchedList.length === 0) {
+        const ghRes = await tryFetchJson(`${GITHUB_RAW_HISTORY_URL}?t=${Math.floor(now / 60000)}`, 6000);
+        if (ghRes) {
+          const ghArr = Array.isArray(ghRes.history) ? ghRes.history : (Array.isArray(ghRes) ? ghRes : []);
+          if (ghArr.length > 0) fetchedList = ghArr;
+        }
+      }
+
+      historyRangeFetchAt[safeRange] = Date.now();
+
+      if (fetchedList && fetchedList.length > 0) {
+        const prevHist = (window.latestEsp32Data && Array.isArray(window.latestEsp32Data.history) && window.latestEsp32Data.history.length > 0)
+          ? window.latestEsp32Data.history
+          : (FarmStorage.getHistoryCache ? FarmStorage.getHistoryCache() : []);
+        const merged = mergeHistoryPoints(prevHist, fetchedList);
+        if (merged.length > 0) {
+          if (FarmStorage.saveHistoryCache) FarmStorage.saveHistoryCache(merged);
+          window.latestEsp32Data = {
+            ...(window.latestEsp32Data || { online: esp32Online, telemetry: {} }),
+            history: merged
+          };
+          if (window.renderAllEsp32Charts) {
+            window.renderAllEsp32Charts(merged, esp32Online, (window.latestEsp32Data && window.latestEsp32Data.telemetry) || {});
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      historyFetchInFlight = null;
+    }
+  })();
+  return historyFetchInFlight;
+}
+
 window.setGraphRange = function(range) {
   currentChartRange = range;
   ['24h', '7d', '30d'].forEach(r => {
@@ -1169,6 +1272,7 @@ window.setGraphRange = function(range) {
   if (window.latestEsp32Data) {
     window.renderAllEsp32Charts(window.latestEsp32Data.history || [], esp32Online, window.latestEsp32Data.telemetry);
   }
+  fetchHistoryForRange(range);
 };
 
 // --- FAST HUB DISCOVERY + TELEMETRY POLLING ---
@@ -1498,12 +1602,25 @@ function updateEsp32UI(data, opts = {}) {
     window.IoTNotification.ingestServerStatus(data);
   }
 
-  window.latestEsp32Data = data;
+  // Non-destructive history merge: never wipe cached/in-memory history when Render restarts with []
+  const prevHist = (window.latestEsp32Data && Array.isArray(window.latestEsp32Data.history) && window.latestEsp32Data.history.length > 0)
+    ? window.latestEsp32Data.history
+    : (FarmStorage.getHistoryCache ? FarmStorage.getHistoryCache() : []);
+  const incomingHist = Array.isArray(data.history) ? data.history : [];
+  const mergedHistory = incomingHist.length > 0
+    ? mergeHistoryPoints(prevHist, incomingHist)
+    : prevHist;
+  if (incomingHist.length > 0 && mergedHistory.length > 0 && FarmStorage.saveHistoryCache) {
+    FarmStorage.saveHistoryCache(mergedHistory);
+  }
+  const nextData = { ...data, history: mergedHistory };
+
+  window.latestEsp32Data = nextData;
   if (window.renderAllEsp32Charts) {
     const nowRender = Date.now();
     if (!opts.fromSSE || !window._lastSseChartMs || (nowRender - window._lastSseChartMs >= 1500)) {
       window._lastSseChartMs = nowRender;
-      window.renderAllEsp32Charts(data.history || [], esp32Online, t);
+      window.renderAllEsp32Charts(mergedHistory, esp32Online, t);
     }
   }
 }

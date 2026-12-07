@@ -8,7 +8,8 @@ const STORAGE_KEYS = {
   RELAY_NAMES: 'smartpower_relay_names',
   CONTROL_MODE: 'smartpower_control_mode',
   SENSOR_TARGETS: 'smartpower_targets',
-  NOTIFS: 'smartfarm_notifs'
+  NOTIFS: 'smartfarm_notifs',
+  HISTORY_CACHE: 'smartpower_history_cache_v1'
 };
 
 const DEFAULT_DEVICES = {
@@ -105,6 +106,73 @@ const FarmStorage = {
     const merged = { ...this.getTargets(), ...targets };
     localStorage.setItem(STORAGE_KEYS.SENSOR_TARGETS, JSON.stringify(merged));
     return merged;
+  },
+
+  getHistoryCache() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.HISTORY_CACHE);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  },
+
+  saveHistoryCache(list) {
+    if (!Array.isArray(list)) return;
+    try {
+      const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
+      const valid = list
+        .filter(p => p && Number.isFinite(Number(p.time)) && Number(p.time) >= cutoff)
+        .sort((a, b) => Number(a.time) - Number(b.time));
+
+      const MAX_POINTS = 600;
+      let compacted = valid;
+      if (valid.length > MAX_POINTS) {
+        const recentCutoff = Date.now() - 24 * 3600 * 1000;
+        const older = valid.filter(p => Number(p.time) < recentCutoff);
+        const recent = valid.filter(p => Number(p.time) >= recentCutoff);
+        const maxRecent = Math.min(recent.length, 240);
+        const maxOlder = MAX_POINTS - maxRecent;
+
+        const downsample = (arr, limit) => {
+          if (arr.length <= limit || limit <= 0) return limit <= 0 ? [] : arr;
+          const step = (arr.length - 1) / Math.max(1, limit - 1);
+          const out = [];
+          for (let i = 0; i < limit; i++) {
+            out.push(arr[Math.min(arr.length - 1, Math.round(i * step))]);
+          }
+          return out;
+        };
+        compacted = [...downsample(older, maxOlder), ...downsample(recent, maxRecent)];
+      }
+
+      const slim = compacted.map(p => ({
+        time: Number(p.time),
+        voltage: Number(p.voltage || 0),
+        current: Number(p.current || 0),
+        power: Number(p.power || 0),
+        energy: Number(p.energy || 0),
+        frequency: Number(p.frequency || 0),
+        pf: Number(p.pf || 0)
+      }));
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.HISTORY_CACHE, JSON.stringify(slim));
+      } catch (_) {
+        // Quota fallback: keep latest 300 points
+        try {
+          localStorage.setItem(STORAGE_KEYS.HISTORY_CACHE, JSON.stringify(slim.slice(-300)));
+        } catch (__) {}
+      }
+    } catch (_) {}
+  },
+
+  clearHistoryCache() {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.HISTORY_CACHE);
+    } catch (_) {}
   }
 };
 
