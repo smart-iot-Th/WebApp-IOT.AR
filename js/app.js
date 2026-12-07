@@ -1135,17 +1135,44 @@ function isSaneHistoryPoint(h) {
 
   if (![v, c, p, e, f, pf].every(Number.isFinite)) return false;
   if (v < 0 || v > 300 || (v > 0 && v < 60)) return false;
-  if (c < 0 || c > 100) return false;
-  if (p < 0 || p > 25000) return false;
+  if (c < 0 || c > 20) return false;
+  if (p < 0 || p > 4800) return false;
   if (e < 0 || e > 99999) return false;
   if (f !== 0 && (f < 45 || f > 65)) return false;
   if (pf < 0 || pf > 1.05) return false;
-  if (v >= 60 && c >= 0.1 && p > (v * c + 80)) return false;
+  if (v > 0 && c >= 0.05 && p > (v * c * 1.05 + 30)) return false;
+  if (p > 200 && pf < 0.05) return false;
   return true;
 }
 
+function filterIsolatedSpikes(sortedList) {
+  if (!Array.isArray(sortedList) || sortedList.length < 3) return Array.isArray(sortedList) ? sortedList : [];
+  const out = [];
+  for (let i = 0; i < sortedList.length; i++) {
+    const cur = sortedList[i];
+    if (i > 0 && i < sortedList.length - 1) {
+      const prev = sortedList[i - 1];
+      const next = sortedList[i + 1];
+      const w = Number(cur.power || 0);
+      const a = Number(cur.current || 0);
+      const e = Number(cur.energy || 0);
+      const maxNeighborW = Math.max(Number(prev.power || 0), Number(next.power || 0));
+      const maxNeighborA = Math.max(Number(prev.current || 0), Number(next.current || 0));
+      const maxNeighborE = Math.max(Number(prev.energy || 0), Number(next.energy || 0));
+
+      if (w > 200 && w > Math.max(maxNeighborW * 3.0, maxNeighborW + 150)) continue;
+      if (a > 0.9 && a > Math.max(maxNeighborA * 3.0, maxNeighborA + 0.6)) continue;
+      if (e > maxNeighborE + 2.0) continue;
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
 window.renderAllEsp32Charts = function(history, isOnline, telemetry = {}) {
-  const list = Array.isArray(history) ? history.filter(isSaneHistoryPoint) : [];
+  const list = Array.isArray(history)
+    ? filterIsolatedSpikes(history.filter(isSaneHistoryPoint).sort((a, b) => Number(a.time) - Number(b.time)))
+    : [];
   const safeTelemetry = isSaneHistoryPoint(telemetry) ? telemetry : {};
   renderSingleSplineChart({
     areaId: 'pathPowerArea', lineId: 'pathPowerLine', pointsId: 'pointsPower',
@@ -1206,7 +1233,8 @@ function mergeHistoryPoints(existing, incoming) {
 
   ingest(existing);
   ingest(incoming);
-  return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
+  const sorted = Array.from(buckets.values()).sort((a, b) => a.time - b.time);
+  return filterIsolatedSpikes(sorted);
 }
 
 async function fetchHistoryForRange(range = currentChartRange, force = false) {

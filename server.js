@@ -148,7 +148,7 @@ const POWER_OUTAGE_GRACE_MS = 150 * 1000; // รอ 2.5 นาที (150 วิ
 let powerOutageSince = 0;
 let powerOutageAlerted = false;
 
-// Hardware Sanity Bounds Filter for PZEM-004T-100A (rejects EMI/SoftwareSerial glitch spikes!)
+// Hardware Sanity Bounds Filter for 4-ch Home Relay + PZEM-004T (rejects EMI/SoftwareSerial glitch spikes!)
 function isPzemReadingSane(t) {
   if (!t || typeof t !== 'object') return false;
   const v = t.voltage !== null && t.voltage !== undefined ? Number(t.voltage) : 0;
@@ -160,9 +160,10 @@ function isPzemReadingSane(t) {
 
   if (!Number.isFinite(v) || !Number.isFinite(a) || !Number.isFinite(w) || !Number.isFinite(kwh) || !Number.isFinite(hz) || !Number.isFinite(pf)) return false;
   if (v < 0 || v > 300 || (v > 0 && v < 60)) return false;
-  if (a < 0 || a > 100) return false;
-  if (w < 0 || w > 25000) return false;
-  if (v > 0 && a >= 0.1 && w > (v * a + 80)) return false;
+  if (a < 0 || a > 20) return false;
+  if (w < 0 || w > 4800) return false;
+  if (v > 0 && a >= 0.05 && w > (v * a * 1.05 + 30)) return false;
+  if (w > 200 && pf < 0.05) return false;
   if (kwh < 0 || kwh > 99999) return false;
   if (hz !== 0 && (hz < 45 || hz > 65)) return false;
   if (pf < 0 || pf > 1.05) return false;
@@ -171,12 +172,41 @@ function isPzemReadingSane(t) {
 
 function sanitizeHistoryArray(list) {
   if (!Array.isArray(list)) return [];
-  return list.filter(h => h && h.time && isPzemReadingSane(h));
+  const stage1 = list
+    .filter(h => h && h.time && isPzemReadingSane(h))
+    .sort((a, b) => a.time - b.time);
+
+  if (stage1.length < 3) return stage1;
+
+  // Stage 2: Remove isolated single-point EMI/inrush/test glitches (preserves sustained multi-point loads)
+  const cleaned = [];
+  for (let i = 0; i < stage1.length; i++) {
+    const h = stage1[i];
+    const prev = i > 0 ? stage1[i - 1] : null;
+    const next = i < stage1.length - 1 ? stage1[i + 1] : null;
+    if (prev && next) {
+      const w = Number(h.power || 0);
+      const a = Number(h.current || 0);
+      const e = Number(h.energy || 0);
+      const maxNeighborW = Math.max(Number(prev.power || 0), Number(next.power || 0));
+      const maxNeighborA = Math.max(Number(prev.current || 0), Number(next.current || 0));
+      const maxNeighborE = Math.max(Number(prev.energy || 0), Number(next.energy || 0));
+
+      const isIsolatedW = w > 200 && w > Math.max(maxNeighborW * 3.0, maxNeighborW + 150);
+      const isIsolatedA = a > 0.9 && a > Math.max(maxNeighborA * 3.0, maxNeighborA + 0.6);
+      const isIsolatedE = e > maxNeighborE + 2.0;
+      if (isIsolatedW || isIsolatedA || isIsolatedE) {
+        continue;
+      }
+    }
+    cleaned.push(h);
+  }
+  return cleaned;
 }
 
 // Multi-Resolution History Compaction: retains full 24h (3m res) + 7d (30m res) + 30d (2h res) cleanly (~1000 pts max)
 function compactHistoryMultiRes(list, now = Date.now()) {
-  const clean = sanitizeHistoryArray(list).sort((a, b) => a.time - b.time);
+  const clean = sanitizeHistoryArray(list);
   const cutoff31d = now - (31 * 24 * 3600 * 1000);
   const cutoff7d = now - (7 * 24 * 3600 * 1000);
   const cutoff24h = now - (24 * 3600 * 1000);
@@ -192,6 +222,7 @@ function compactHistoryMultiRes(list, now = Date.now()) {
     const existing = buckets.get(key);
     const vVal = Number(h.voltage);
     const fVal = Number(h.frequency || 0);
+    const pfVal = Number(h.pf || 0);
     if (!existing) {
       buckets.set(key, {
         time: h.time,
@@ -202,7 +233,8 @@ function compactHistoryMultiRes(list, now = Date.now()) {
         energy: Number(h.energy),
         _fSum: fVal > 0 ? fVal : 0,
         _fCount: fVal > 0 ? 1 : 0,
-        pf: Number(h.pf || 0),
+        _pfSum: pfVal > 0 ? pfVal : 0,
+        _pfCount: pfVal > 0 ? 1 : 0,
         _n: 1
       });
     } else {
@@ -219,7 +251,10 @@ function compactHistoryMultiRes(list, now = Date.now()) {
         existing._fSum += fVal;
         existing._fCount += 1;
       }
-      existing.pf = (existing.pf * existing._n + Number(h.pf || 0)) / n;
+      if (pfVal > 0) {
+        existing._pfSum += pfVal;
+        existing._pfCount += 1;
+      }
       existing._n = n;
     }
   }
@@ -233,7 +268,7 @@ function compactHistoryMultiRes(list, now = Date.now()) {
       power: Number(b.power.toFixed(1)),
       energy: Number(b.energy.toFixed(3)),
       frequency: Number((b._fCount > 0 ? (b._fSum / b._fCount) : 0).toFixed(1)),
-      pf: Number(b.pf.toFixed(2))
+      pf: Number((b._pfCount > 0 ? (b._pfSum / b._pfCount) : 0).toFixed(2))
     }));
 }
 
@@ -1194,7 +1229,7 @@ const server = http.createServer(async (req, res) => {
     db.history = sanitizeHistoryArray(db.history || []);
     const removedCount = before - db.history.length;
     writeDb(db);
-    if (removedCount > 0) scheduleHistoryFlush(0, true);
+    scheduleHistoryFlush(0, true);
     broadcastSSE('history_updated', { historyCount: db.history.length, removedCount });
     sendJson(res, 200, { success: true, before, after: db.history.length, removedCount });
     return;
