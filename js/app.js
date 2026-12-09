@@ -907,6 +907,9 @@ function computeNiceYScale(rawMin, rawMax, metricType) {
     if (safeMax <= 0) {
       return { min: 0, max: 250, fmt: (v) => String(Math.round(v)) };
     }
+    if (safeMin === 0 && safeMax > 0 && safeMax <= 250) {
+      return { min: 0, max: 250, fmt: (v) => String(Math.round(v)) };
+    }
     if (safeMin >= 200 && safeMax <= 248) {
       return { min: 200, max: 250, fmt: (v) => String(Math.round(v)) };
     }
@@ -1009,7 +1012,7 @@ function renderSingleSplineChart({
     }
   }
 
-  const inWindow = Array.from(bucketMap.values())
+  const bucketed = Array.from(bucketMap.values())
     .sort((a, b) => a.time - b.time)
     .map(b => {
       let val = b.sum / b.count;
@@ -1017,6 +1020,49 @@ function renderSingleSplineChart({
       else if (metricType === 'power' || metricType === 'current' || metricType === 'energy') val = b.max;
       return { time: b.time, val, isLive: b.isLive };
     });
+
+  // สำหรับ W / V / A (ไม่รวม kWh สะสม): ดรอปเส้นกราฟลง 0 ในช่วงที่ระบบออฟไลน์ (ทั้งช่วงอดีตและปัจจุบัน)
+  const isDropToZeroMetric = metricType === 'power' || metricType === 'voltage' || metricType === 'current';
+  const gapThresholdMs = currentChartRange === '30d'
+    ? 5 * 3600 * 1000
+    : (currentChartRange === '7d' ? 90 * 60 * 1000 : 12 * 60 * 1000);
+
+  let inWindow = [];
+  if (isDropToZeroMetric && bucketed.length >= 2) {
+    for (let i = 0; i < bucketed.length - 1; i++) {
+      const prev = bucketed[i];
+      const next = bucketed[i + 1];
+      inWindow.push(prev);
+      const gap = next.time - prev.time;
+      if (gap > gapThresholdMs) {
+        const pad = Math.min(60000, Math.max(1000, Math.floor(gap * 0.05)));
+        if (prev.val !== 0) {
+          inWindow.push({ time: prev.time + pad, val: 0, isOfflineGap: true });
+        }
+        if (next.val !== 0) {
+          inWindow.push({ time: next.time - pad, val: 0, isOfflineGap: true });
+        }
+      }
+    }
+    inWindow.push(bucketed[bucketed.length - 1]);
+  } else {
+    inWindow = bucketed.slice();
+  }
+
+  // กรณีกำลังออฟไลน์อยู่ในขณะนี้: ดรอปปลายกราฟ W/V/A ลง 0 จนถึงเวลาปัจจุบัน (kWh คงค่าสะสมเดิม)
+  if (!isOnline && inWindow.length > 0) {
+    const lastPt = inWindow[inWindow.length - 1];
+    if (isDropToZeroMetric) {
+      if (lastPt.val !== 0 && (now - lastPt.time) > 180000) {
+        inWindow.push({ time: Math.min(now - 1000, lastPt.time + 60000), val: 0, isOfflineGap: true });
+      }
+      if ((now - lastPt.time) > 60000 || lastPt.val !== 0) {
+        inWindow.push({ time: now, val: 0, isOfflineNow: true });
+      }
+    } else if ((now - lastPt.time) > 60000) {
+      inWindow.push({ time: now, val: lastPt.val, isOfflineNow: true });
+    }
+  }
 
   const xMin = 46, plotW = 300, yBotLine = 80, plotH = 60;
 
@@ -1035,7 +1081,9 @@ function renderSingleSplineChart({
     }
     if (badgeEl) {
       badgeEl.className = `chart-card-badge ${badgeClass} offline`;
-      badgeEl.textContent = isOnline ? 'รอข้อมูล...' : 'ออฟไลน์';
+      badgeEl.textContent = isOnline
+        ? 'รอข้อมูล...'
+        : (isDropToZeroMetric ? `ออฟไลน์ • ${(0).toFixed(decimals)} ${unit}` : 'ออฟไลน์');
     }
     return;
   }
@@ -1043,8 +1091,15 @@ function renderSingleSplineChart({
   if (emptyEl) emptyEl.style.display = 'none';
   const latestVal = hasLiveVal ? Number(currentVal) : inWindow[inWindow.length - 1].val;
   if (badgeEl && now >= (chartBadgeHoldUntil[badgeId] || 0)) {
-    badgeEl.className = `chart-card-badge ${badgeClass}`;
-    badgeEl.textContent = `ปัจจุบัน ${Number(latestVal).toFixed(decimals)} ${unit}`;
+    if (!isOnline) {
+      badgeEl.className = `chart-card-badge ${badgeClass} offline`;
+      badgeEl.textContent = isDropToZeroMetric
+        ? `ออฟไลน์ • ${(0).toFixed(decimals)} ${unit}`
+        : 'ออฟไลน์';
+    } else {
+      badgeEl.className = `chart-card-badge ${badgeClass}`;
+      badgeEl.textContent = `ปัจจุบัน ${Number(latestVal).toFixed(decimals)} ${unit}`;
+    }
   }
 
   // ดันกราฟชิดซ้ายจากจุดเริ่มมีข้อมูลจริง (ไม่ปล่อยซ้ายแหว่งลอยกลางอากาศ) และขยายออกจนเต็ม 24 ชม. / 7 วัน / 30 วัน เมื่อข้อมูลสะสมครบ
@@ -1101,6 +1156,7 @@ function renderSingleSplineChart({
     const picked = [];
     let lastDotX = -999;
     for (let i = 0; i < pts.length - 1; i++) {
+      if (pts[i].item && pts[i].item.isOfflineGap) continue;
       if (pts[i].x - lastDotX >= 32) {
         if (pts[pts.length - 1].x - pts[i].x >= 14) {
           picked.push(pts[i]);
@@ -1648,7 +1704,10 @@ function updateEsp32UI(data, opts = {}) {
     const nowRender = Date.now();
     if (!opts.fromSSE || !window._lastSseChartMs || (nowRender - window._lastSseChartMs >= 1500)) {
       window._lastSseChartMs = nowRender;
-      window.renderAllEsp32Charts(mergedHistory, esp32Online, t);
+      const chartTelemetry = esp32Online
+        ? t
+        : { ...t, voltage: 0, current: 0, power: 0, frequency: 0, pf: 0 };
+      window.renderAllEsp32Charts(mergedHistory, esp32Online, chartTelemetry);
     }
   }
 }

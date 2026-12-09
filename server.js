@@ -97,16 +97,29 @@ function broadcastSSE(event, payload) {
   }
 }
 
+const ONLINE_TIMEOUT_MS = 180000; // 3 minutes without heartbeat = OFFLINE
+
 function buildCompactStateSnapshot(db) {
   const now = Date.now();
-  const isOnline = Boolean(db.device && db.device.lastSeen && (now - db.device.lastSeen < 120000));
+  const isOnline = Boolean(db.device && db.device.lastSeen && (now - db.device.lastSeen < ONLINE_TIMEOUT_MS));
   const secondsAgo = db.device && db.device.lastSeen ? Math.max(0, Math.round((now - db.device.lastSeen) / 1000)) : null;
+  const telemetry = isOnline
+    ? db.telemetry
+    : {
+        ...(db.telemetry || {}),
+        voltage: 0,
+        current: 0,
+        power: 0,
+        frequency: 0,
+        pf: 0,
+        pzem_valid: false
+      };
   return {
     online: isOnline,
     lastSeen: db.device ? db.device.lastSeen : null,
     secondsAgo,
     device: db.device,
-    telemetry: db.telemetry,
+    telemetry,
     relays: db.relays,
     controlMode: liveControlMode,
     relayNames: db.relayNames || DEFAULT_RELAY_NAMES,
@@ -1311,6 +1324,7 @@ const server = http.createServer(async (req, res) => {
 
       writeDb(db);
       broadcastStateUpdate(db);
+      evaluateConnectivityWatchdog(db, now);
       evaluateServerAlerts(db.telemetry, db.targets);
 
       sendJson(res, 200, { success: true, connected: true, relays: db.relays });
@@ -1448,6 +1462,7 @@ const server = http.createServer(async (req, res) => {
 
       writeDb(db);
       broadcastStateUpdate(db);
+      evaluateConnectivityWatchdog(db, now);
       evaluateServerAlerts(db.telemetry, db.targets);
       sendJson(res, 200, { success: true, telemetry: db.telemetry, online: true });
     } catch (err) {
@@ -1642,6 +1657,7 @@ function startGitHubTelemetryPoller() {
       writeDb(db);
       // Immediately push update over SSE to all connected PC & iOS devices!
       broadcastStateUpdate(db);
+      evaluateConnectivityWatchdog(db, now);
 
       if (isFresh) {
         evaluateServerAlerts(db.telemetry, db.targets);
@@ -1897,6 +1913,129 @@ function startCloudBridgeWatcher() {
   setInterval(pollCloud, 5000);
 }
 
+// -------------------------------------------------------------
+// 24/7 DEVICE ONLINE / OFFLINE CONNECTIVITY WATCHDOG
+// -------------------------------------------------------------
+function evaluateConnectivityWatchdog(db, now = Date.now()) {
+  if (!db || !db.device || !db.device.lastSeen) return;
+  const lastSeenMs = Number(db.device.lastSeen);
+  if (!Number.isFinite(lastSeenMs) || lastSeenMs <= 0) return;
+
+  const ageMs = now - lastSeenMs;
+  const isNowOnline = ageMs < ONLINE_TIMEOUT_MS;
+
+  if (!isNowOnline) {
+    const shouldAlertOffline =
+      db.device.offlineAlertSentForLastSeen !== lastSeenMs &&
+      (db.device.lastKnownOnline === true || ageMs < 24 * 3600 * 1000);
+    const stateChanged = db.device.lastKnownOnline !== false;
+    const hasNonZeroLive = Boolean(
+      db.telemetry &&
+      (Number(db.telemetry.voltage) > 0 || Number(db.telemetry.power) > 0 || Number(db.telemetry.current) > 0)
+    );
+
+    if (shouldAlertOffline || stateChanged || hasNonZeroLive) {
+      db.device.lastKnownOnline = false;
+      db.device.offlineAlertSentForLastSeen = lastSeenMs;
+
+      // Zero out live display telemetry while preserving cumulative kWh energy
+      db.telemetry = {
+        ...(db.telemetry || {}),
+        voltage: 0,
+        current: 0,
+        power: 0,
+        frequency: 0,
+        pf: 0,
+        pzem_valid: false
+      };
+
+      // Append a clean offline zero point once per offline episode
+      const offlineTs = Math.min(now, lastSeenMs + ONLINE_TIMEOUT_MS);
+      db.history = Array.isArray(db.history) ? db.history : [];
+      const lastHist = db.history.length > 0 ? db.history[db.history.length - 1] : null;
+      const alreadyLoggedZero = Boolean(
+        lastHist &&
+        Number(lastHist.voltage) === 0 &&
+        Number(lastHist.power) === 0 &&
+        Number(lastHist.current) === 0 &&
+        Math.abs(Number(lastHist.time) - offlineTs) < 120000
+      );
+
+      if (!alreadyLoggedZero && offlineTs >= MIN_VALID_EPOCH_MS) {
+        db.history.push({
+          time: offlineTs,
+          voltage: 0,
+          current: 0,
+          power: 0,
+          energy: Number(db.telemetry.energy || 0),
+          frequency: 0,
+          pf: 0
+        });
+        if (db.history.length > 1100) {
+          db.history = compactHistoryMultiRes(db.history, now);
+        }
+        historyDirty = true;
+        scheduleHistoryFlush(25000);
+      }
+
+      writeDb(db);
+      broadcastStateUpdate(db);
+
+      if (shouldAlertOffline) {
+        console.log(`[Connectivity Watchdog] 🔴 ESP32 OFFLINE (lastSeen ${Math.round(ageMs / 1000)}s ago) — sending push alert`);
+        notifyEngine.sendNotification({
+          appId: 'my-webapp',
+          appName: 'Smart Power',
+          title: 'ระบบออฟไลน์',
+          body: 'ขาดการเชื่อมต่อจากบอร์ด ESP32 เกิน 3 นาที',
+          url: './index.html?tab=notif',
+          priority: 'high',
+          data: { event: 'offline', type: 'warning', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
+        }).then(result => {
+          if (result && result.message) broadcastSSE('new_message', result.message);
+        }).catch(err => {
+          console.error('[Connectivity Watchdog] Offline push error:', err.message);
+        });
+      }
+    }
+  } else {
+    if (db.device.lastKnownOnline === false) {
+      db.device.lastKnownOnline = true;
+      writeDb(db);
+      broadcastStateUpdate(db);
+
+      console.log('[Connectivity Watchdog] 🟢 ESP32 ONLINE — sending recovery push alert');
+      notifyEngine.sendNotification({
+        appId: 'my-webapp',
+        appName: 'Smart Power',
+        title: 'ระบบออนไลน์แล้ว',
+        body: 'บอร์ด ESP32 กลับมาเชื่อมต่อปกติ',
+        url: './index.html?tab=notif',
+        priority: 'high',
+        data: { event: 'online', type: 'system', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
+      }).then(result => {
+        if (result && result.message) broadcastSSE('new_message', result.message);
+      }).catch(err => {
+        console.error('[Connectivity Watchdog] Online push error:', err.message);
+      });
+    } else if (db.device.lastKnownOnline === undefined) {
+      db.device.lastKnownOnline = true;
+      writeDb(db);
+    }
+  }
+}
+
+function startOnlineOfflineWatchdog() {
+  const tick = () => {
+    try {
+      const db = readDb();
+      evaluateConnectivityWatchdog(db, Date.now());
+    } catch (_) {}
+  };
+  setTimeout(tick, 4000);
+  setInterval(tick, 15000);
+}
+
 function startKeepAlive() {
   setInterval(async () => {
     const targetUrl = activeTunnelUrl || process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
@@ -1924,6 +2063,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`=======================================================`);
   startHistoryPersistenceScheduler();
   startGitHubTelemetryPoller();
+  startOnlineOfflineWatchdog();
   startS3LocalServerSync();
   startAutoTunnel();
   startCloudBridgeWatcher();

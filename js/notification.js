@@ -14,6 +14,7 @@
   const STORAGE_KEY = 'smartfarm_notifs';
   const DELETED_IDS_KEY = 'smartpower_deleted_notifs_v1';
   const CLEARED_BEFORE_KEY = 'smartpower_cleared_before_v1';
+  const LAST_ONLINE_KEY = 'smartpower_last_online_v1';
   const STORAGE_HUB_URL_KEY = 'iot_notifyhub_url_v3';
   const CLOUD_RENDER_HUB = 'https://webapp-iot-ar.onrender.com';
   const DEFAULT_APP_ID = 'my-webapp';
@@ -36,6 +37,13 @@
   let powerOutageSince = 0;
   let powerOutageAlerted = false;
   let lastOnlineState = null;
+  try {
+    const savedOnline = localStorage.getItem(LAST_ONLINE_KEY);
+    if (savedOnline === 'true') lastOnlineState = true;
+    else if (savedOnline === 'false') lastOnlineState = false;
+  } catch (_) {}
+  let lastServerConnNotifTs = 0;
+  let lastServerConnEvent = null;
   const lastRelayStates = {
     relay1: null,
     relay2: null,
@@ -435,16 +443,30 @@
       });
 
       if (lastOnlineState !== null && lastOnlineState !== isOnline) {
-        this.addNotif({
-          title: isOnline ? 'ESP32 เชื่อมต่อสำเร็จ (ออนไลน์)' : 'ESP32 ขาดการเชื่อมต่อ (ออฟไลน์)',
-          desc: isOnline
-            ? `บอร์ด ${data.device?.name || 'ESP32 + PZEM-004T'} เริ่มส่งค่าพลังงานเข้าสู่ระบบแล้ว`
-            : 'ไม่ได้รับสัญญาณจากบอร์ดเกินกำหนด ระบบเปลี่ยนเป็นสถานะออฟไลน์',
-          type: isOnline ? 'system' : 'warning',
-          meta: { event: isOnline ? 'online' : 'offline' }
-        });
+        const ev = isOnline ? 'online' : 'offline';
+        const alreadySentByServer = (lastServerConnEvent === ev && (now - lastServerConnNotifTs) < 90000);
+        if (!alreadySentByServer) {
+          const connTitle = isOnline ? 'ระบบออนไลน์แล้ว' : 'ระบบออฟไลน์';
+          const connDesc = isOnline
+            ? 'บอร์ด ESP32 กลับมาเชื่อมต่อปกติ'
+            : 'ขาดการเชื่อมต่อจากบอร์ด ESP32 เกิน 3 นาที';
+          this.addNotif({
+            title: connTitle,
+            desc: connDesc,
+            type: isOnline ? 'system' : 'warning',
+            meta: { event: ev },
+            sendToHub: false,
+            playSound: true
+          });
+          try {
+            getNotifyModel().showLocalNotification(connTitle, connDesc, { id: `conn_${ev}_${now}` }).catch(() => {});
+          } catch (_) {}
+        }
       }
       lastOnlineState = isOnline;
+      try {
+        localStorage.setItem(LAST_ONLINE_KEY, String(isOnline));
+      } catch (_) {}
 
       if (relays) {
         ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
@@ -749,7 +771,21 @@
       const clearedBeforeTs = getClearedBeforeTs();
       let hasNew = false;
 
+      const nowIngest = Date.now();
       for (const item of incoming) {
+        // ตรวจจับแจ้งเตือน Online/Offline จาก Server Watchdog เพื่อป้องกัน Client แจ้งซ้ำภายใน 90 วินาที
+        const isConnWatchdog = Boolean(
+          item.meta && (
+            item.meta.source === 'connectivity-watchdog' ||
+            item.meta.event === 'offline' ||
+            item.meta.event === 'online'
+          )
+        );
+        if (isConnWatchdog && item.time >= (nowIngest - 90000)) {
+          lastServerConnNotifTs = Math.max(lastServerConnNotifTs, Number(item.time) || nowIngest);
+          lastServerConnEvent = item.meta.event || (String(item.title || '').includes('ออฟไลน์') ? 'offline' : 'online');
+        }
+
         // กรองเฉพาะข้อความที่ส่งหาทุกเครื่อง หรือระบุตรงกับเครื่องนี้เท่านั้น
         if (item.targetDeviceId && item.targetDeviceId !== myDeviceId) {
           continue;
@@ -779,10 +815,12 @@
 
           // หากเครื่องนี้เปิดรับอยู่ และเป็นข้อความใหม่หลังจากเปิดหน้าเว็บ ให้เล่นเสียงเตือนในตัว Web App + เด้งแจ้งเตือนทันที
           const isRecent = item.time >= (pageLoadTime - 5000);
-          if (subscribed && (initialServerSyncDone || isRecent) && !model._hasDelivered(item.rawId)) {
+          if ((subscribed || isConnWatchdog) && (initialServerSyncDone || isRecent) && !model._hasDelivered(item.rawId)) {
             model._markDelivered(item.rawId);
-            model.playAlertSound(item.type === 'warning' ? 'high' : 'normal');
-            await model.showLocalNotification(item.title, item.desc, { id: item.id });
+            model.playAlertSound((item.type === 'warning' || isConnWatchdog) ? 'high' : 'normal');
+            if (subscribed) {
+              await model.showLocalNotification(item.title, item.desc, { id: item.id });
+            }
           }
         }
       }
