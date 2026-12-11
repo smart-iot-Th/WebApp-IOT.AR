@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-power-iot-v39';
+const CACHE_NAME = 'smart-power-iot-v40';
 const SW_CONFIG_CACHE = 'iot-device-config-v1';
 const CLOUD_PUSH_SERVER = 'https://webapp-iot-ar.onrender.com';
 const BUILT_IN_VAPID_PUBLIC_KEY = 'BCurPl0IoT9oe-VY2goysFEKDRfXk9FywYc_EDfl8EUw2NHI8GaJP0t7lr-LHdM3tk9lg7ZXzvriJ2KfkFy_ByU';
@@ -50,23 +50,41 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const reqUrl = new URL(event.request.url);
+  // Never intercept cross-origin APIs (GitHub, Render, Cloudflare, Google Fonts) or local /api/ & /admin routes
   if (
-    event.request.mode === 'navigate' ||
-    event.request.url.endsWith('/') ||
-    event.request.url.includes('index.html') ||
-    event.request.url.includes('/api/') ||
-    event.request.url.includes('/admin') ||
-    event.request.url.includes('admin.html') ||
-    event.request.url.includes('admin.js') ||
-    event.request.url.includes('admin.css') ||
-    event.request.url.includes('notify-model.js') ||
-    event.request.url.includes('app.js') ||
-    event.request.url.includes('notification.js') ||
-    event.request.url.includes('firebase-sync.js') ||
-    event.request.url.includes('components.css') ||
-    event.request.url.includes('power-ui.css') ||
-    event.request.url.includes('style.css')
+    reqUrl.origin !== self.location.origin ||
+    reqUrl.pathname.includes('/api/') ||
+    reqUrl.pathname.includes('/admin') ||
+    reqUrl.pathname.endsWith('admin.html') ||
+    reqUrl.pathname.endsWith('admin.js') ||
+    reqUrl.pathname.endsWith('admin.css')
   ) {
+    return;
+  }
+
+  // Network-First with Cache Fallback for core app shell (always fresh online, boots cleanly offline!)
+  const isCoreAppShell =
+    event.request.mode === 'navigate' ||
+    reqUrl.pathname.endsWith('/') ||
+    reqUrl.pathname.endsWith('index.html') ||
+    reqUrl.pathname.endsWith('.css') ||
+    reqUrl.pathname.endsWith('.js');
+
+  if (isCoreAppShell) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request, { ignoreSearch: true }))
+    );
     return;
   }
 

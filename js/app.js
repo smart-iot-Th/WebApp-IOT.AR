@@ -24,6 +24,7 @@ let lastDirectGhFetchAt = 0;
 let lastDirectGhEtag = null;
 let lastDirectGhCached = null;
 let telemetryFetchInFlight = null;
+let consecutiveFetchFailures = 0;
 const historyRangeFetchAt = {};
 let historyFetchInFlight = null;
 
@@ -1025,7 +1026,7 @@ function renderSingleSplineChart({
   const isDropToZeroMetric = metricType === 'power' || metricType === 'voltage' || metricType === 'current';
   const gapThresholdMs = currentChartRange === '30d'
     ? 5 * 3600 * 1000
-    : (currentChartRange === '7d' ? 90 * 60 * 1000 : 12 * 60 * 1000);
+    : (currentChartRange === '7d' ? 90 * 60 * 1000 : 15 * 60 * 1000);
 
   let inWindow = [];
   if (isDropToZeroMetric && bucketed.length >= 2) {
@@ -1219,6 +1220,14 @@ function filterIsolatedSpikes(sortedList) {
       if (w > 200 && w > Math.max(maxNeighborW * 3.0, maxNeighborW + 150)) continue;
       if (a > 0.9 && a > Math.max(maxNeighborA * 3.0, maxNeighborA + 0.6)) continue;
       if (e > maxNeighborE + 2.0) continue;
+
+      // Drop isolated brief (< 12 min) fake 0V/0W/0A watchdog blips sandwiched between two >= 60V points
+      const v = Number(cur.voltage || 0);
+      const prevV = Number(prev.voltage || 0);
+      const nextV = Number(next.voltage || 0);
+      if (v === 0 && w === 0 && a === 0 && prevV >= 60 && nextV >= 60 && (Number(next.time) - Number(prev.time)) <= 12 * 60 * 1000) {
+        continue;
+      }
     }
     out.push(cur);
   }
@@ -1383,7 +1392,7 @@ async function fetchEsp32Telemetry() {
 
       // 1. If we already locked onto a working origin, hit it directly
       if (activeApiOrigin !== null) {
-        const data = await tryFetchJson(activeApiOrigin ? `${activeApiOrigin}/api/status` : '/api/status', 2500);
+        const data = await tryFetchJson(activeApiOrigin ? `${activeApiOrigin}/api/status` : '/api/status', 4000);
         if (data) {
           successData = data;
         } else {
@@ -1404,7 +1413,7 @@ async function fetchEsp32Telemetry() {
   // 2. Fast Initial Discovery (parallel race between cached Tunnel & Render!)
   if (activeApiOrigin === null) {
     if (isSelfServer) {
-      const data = await tryFetchJson('/api/status', 2500);
+      const data = await tryFetchJson('/api/status', 4000);
       if (data) {
         successData = data;
         activeApiOrigin = '';
@@ -1414,7 +1423,7 @@ async function fetchEsp32Telemetry() {
       const cachedHub = getCachedHubUrl();
       if (cachedHub) {
         // Race cached Tunnel (fast!) vs Render discovery
-        const hubData = await tryFetchJson(`${cachedHub}/api/status`, 2000);
+        const hubData = await tryFetchJson(`${cachedHub}/api/status`, 3000);
         if (hubData && hubData.github) {
           successData = hubData;
           activeApiOrigin = cachedHub;
@@ -1426,11 +1435,11 @@ async function fetchEsp32Telemetry() {
       }
 
       if (!successData) {
-        const renderData = await tryFetchJson(`${CLOUD_API_ORIGIN}/api/status`, 3500);
+        const renderData = await tryFetchJson(`${CLOUD_API_ORIGIN}/api/status`, 6000);
         if (renderData) {
           const advertisedHub = renderData.relays && renderData.relays._hubUrl ? String(renderData.relays._hubUrl).replace(/\/+$/, '') : '';
           if (advertisedHub.startsWith('https://')) {
-            const tunnelData = await tryFetchJson(`${advertisedHub}/api/status`, 2500);
+            const tunnelData = await tryFetchJson(`${advertisedHub}/api/status`, 4000);
             if (tunnelData) {
               successData = tunnelData;
               activeApiOrigin = advertisedHub;
@@ -1455,11 +1464,14 @@ async function fetchEsp32Telemetry() {
     const fetched = await fetchDirectGithubState(false);
     if (fetched && fetched.state && fetched.state.telemetry) {
       const gh = fetched.state;
+      const isRawCdn = !fetched.sha;
+      const onlineWindowSec = isRawCdn ? 420 : 300;
       const lastMs = gh.telemetry.last_seen ? new Date(gh.telemetry.last_seen).getTime() : Date.now();
       const secAgo = Math.max(0, Math.round((Date.now() - lastMs) / 1000));
       successData = {
-        online: secAgo < 180,
+        online: secAgo < onlineWindowSec,
         secondsAgo: secAgo,
+        fromRawCdn: isRawCdn,
         device: { id: 'esp32-relay-x4', name: 'บอร์ด ESP32 Relay + PZEM-004T (GitHub Cloud)', ip: gh.telemetry.ip_address, rssi: gh.telemetry.rssi },
         telemetry: gh.telemetry,
         relays: {
@@ -1480,9 +1492,17 @@ async function fetchEsp32Telemetry() {
   }
 
   if (successData) {
+    consecutiveFetchFailures = 0;
+    if (successData.github !== undefined) {
+      window.__hasAuthoritativeServerWatchdog = true;
+    }
     updateEsp32UI(successData);
   } else {
-    updateEsp32UI({ online: false, telemetry: {} });
+    consecutiveFetchFailures++;
+    // Keep last known UI/online state across 2 transient client network failures; never fire false offline alert
+    if (consecutiveFetchFailures >= 3 || !window.latestEsp32Data) {
+      updateEsp32UI({ online: false, telemetry: {}, authoritativeOffline: false });
+    }
   }
     } finally {
       telemetryFetchInFlight = null;
@@ -1658,6 +1678,16 @@ function updateEsp32UI(data, opts = {}) {
     });
   }
 
+  // Ingest server messages BEFORE evaluateTelemetry so server watchdog dedup timestamps are populated first
+  if (!opts.fromSSE && data && window.IoTNotification) {
+    if (typeof window.IoTNotification.noteServerConnectivityMessages === 'function') {
+      window.IoTNotification.noteServerConnectivityMessages(data);
+    }
+    if (typeof window.IoTNotification.ingestServerStatus === 'function') {
+      window.IoTNotification.ingestServerStatus(data);
+    }
+  }
+
   // Always evaluate telemetry (including offline transitions & 0V/pzem_valid===false power outages)
   if (window.IoTNotification && window.IoTNotification.evaluateTelemetry) {
     window.IoTNotification.evaluateTelemetry(data);
@@ -1680,10 +1710,6 @@ function updateEsp32UI(data, opts = {}) {
     const dispOnline = Boolean(data.display.online && (Date.now() - dispTs < 180000));
     lvglBadge.className = dispOnline ? 'device-card-badge' : 'device-card-badge offline';
     lvglBadge.textContent = dispOnline ? 'ออนไลน์' : 'รอเชื่อมต่อ';
-  }
-
-  if (!opts.fromSSE && data && window.IoTNotification && typeof window.IoTNotification.ingestServerStatus === 'function') {
-    window.IoTNotification.ingestServerStatus(data);
   }
 
   // Non-destructive history merge: never wipe cached/in-memory history when Render restarts with []

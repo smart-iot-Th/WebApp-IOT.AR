@@ -44,6 +44,10 @@
   } catch (_) {}
   let lastServerConnNotifTs = 0;
   let lastServerConnEvent = null;
+  let consecutiveClientOfflinePolls = 0;
+  let clientOfflineFirstAt = 0;
+  let lastClientConnAlertAt = 0;
+  const CLIENT_CONN_COOLDOWN_MS = 10 * 60 * 1000;
   const lastRelayStates = {
     relay1: null,
     relay2: null,
@@ -423,6 +427,22 @@
       }).join('');
     },
 
+    noteServerConnectivityMessages(data) {
+      if (!data || !Array.isArray(data.messages)) return;
+      const now = Date.now();
+      for (const m of data.messages) {
+        if (!m) continue;
+        const meta = m.data || m.meta || {};
+        const isConn = meta.source === 'connectivity-watchdog' || meta.event === 'offline' || meta.event === 'online';
+        if (!isConn) continue;
+        const ts = m.createdAt ? new Date(m.createdAt).getTime() : (Number(m.time) || 0);
+        if (ts >= (now - 90000)) {
+          lastServerConnNotifTs = Math.max(lastServerConnNotifTs, ts);
+          lastServerConnEvent = meta.event || (String(m.title || '').includes('ออฟไลน์') ? 'offline' : 'online');
+        }
+      }
+    },
+
     evaluateTelemetry(data) {
       if (!data) return;
 
@@ -442,31 +462,73 @@
         energyMax: 100.0, freqMin: 49.0, freqMax: 51.0, pfMin: 0.70, tariffRate: 4.20
       });
 
-      if (lastOnlineState !== null && lastOnlineState !== isOnline) {
-        const ev = isOnline ? 'online' : 'offline';
-        const alreadySentByServer = (lastServerConnEvent === ev && (now - lastServerConnNotifTs) < 90000);
-        if (!alreadySentByServer) {
-          const connTitle = isOnline ? 'ระบบออนไลน์แล้ว' : 'ระบบออฟไลน์';
-          const connDesc = isOnline
-            ? 'บอร์ด ESP32 กลับมาเชื่อมต่อปกติ'
-            : 'ขาดการเชื่อมต่อจากบอร์ด ESP32 เกิน 3 นาที';
-          this.addNotif({
-            title: connTitle,
-            desc: connDesc,
-            type: isOnline ? 'system' : 'warning',
-            meta: { event: ev },
-            sendToHub: false,
-            playSound: true
-          });
-          try {
-            getNotifyModel().showLocalNotification(connTitle, connDesc, { id: `conn_${ev}_${now}` }).catch(() => {});
-          } catch (_) {}
+      // When connected to an active Server Hub (Render / Local Hub), the 24/7 server watchdog handles
+      // online/offline alerts authoritatively — suppress client-side duplicate alerts completely.
+      const hasServerWatchdog = Boolean(window.__hasAuthoritativeServerWatchdog || data.github !== undefined);
+      const isNonAuthoritative = Boolean(data.fromRawCdn || data.authoritativeOffline === false);
+
+      if (hasServerWatchdog) {
+        consecutiveClientOfflinePolls = 0;
+        clientOfflineFirstAt = 0;
+        lastOnlineState = isOnline;
+        try { localStorage.setItem(LAST_ONLINE_KEY, String(isOnline)); } catch (_) {}
+      } else if (!isNonAuthoritative) {
+        // GitHub-only fallback mode: require 3 consecutive offline polls (>= 30s) + 10-min cooldown
+        if (!isOnline) {
+          consecutiveClientOfflinePolls++;
+          if (clientOfflineFirstAt === 0) clientOfflineFirstAt = now;
+          const sustainedOffline = consecutiveClientOfflinePolls >= 3 && (now - clientOfflineFirstAt) >= 30000;
+          if (lastOnlineState === true && sustainedOffline) {
+            const alreadySentByServer = (lastServerConnEvent === 'offline' && (now - lastServerConnNotifTs) < 90000);
+            const cooldownOk = (now - lastClientConnAlertAt) >= CLIENT_CONN_COOLDOWN_MS;
+            if (!alreadySentByServer && cooldownOk) {
+              lastClientConnAlertAt = now;
+              const connTitle = 'ระบบออฟไลน์';
+              const connDesc = 'ขาดการเชื่อมต่อจากบอร์ด ESP32 เกินกำหนด';
+              this.addNotif({
+                title: connTitle,
+                desc: connDesc,
+                type: 'warning',
+                meta: { event: 'offline' },
+                sendToHub: false,
+                playSound: true
+              });
+              try {
+                getNotifyModel().showLocalNotification(connTitle, connDesc, { id: `conn_offline_${now}` }).catch(() => {});
+              } catch (_) {}
+            }
+            lastOnlineState = false;
+            try { localStorage.setItem(LAST_ONLINE_KEY, 'false'); } catch (_) {}
+          } else if (lastOnlineState === null) {
+            lastOnlineState = false;
+            try { localStorage.setItem(LAST_ONLINE_KEY, 'false'); } catch (_) {}
+          }
+        } else {
+          consecutiveClientOfflinePolls = 0;
+          clientOfflineFirstAt = 0;
+          if (lastOnlineState === false) {
+            const alreadySentByServer = (lastServerConnEvent === 'online' && (now - lastServerConnNotifTs) < 90000);
+            if (!alreadySentByServer) {
+              lastClientConnAlertAt = now;
+              const connTitle = 'ระบบออนไลน์แล้ว';
+              const connDesc = 'บอร์ด ESP32 กลับมาเชื่อมต่อปกติ';
+              this.addNotif({
+                title: connTitle,
+                desc: connDesc,
+                type: 'system',
+                meta: { event: 'online' },
+                sendToHub: false,
+                playSound: true
+              });
+              try {
+                getNotifyModel().showLocalNotification(connTitle, connDesc, { id: `conn_online_${now}` }).catch(() => {});
+              } catch (_) {}
+            }
+          }
+          lastOnlineState = true;
+          try { localStorage.setItem(LAST_ONLINE_KEY, 'true'); } catch (_) {}
         }
       }
-      lastOnlineState = isOnline;
-      try {
-        localStorage.setItem(LAST_ONLINE_KEY, String(isOnline));
-      } catch (_) {}
 
       if (relays) {
         ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {

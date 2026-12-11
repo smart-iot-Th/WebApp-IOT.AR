@@ -97,7 +97,10 @@ function broadcastSSE(event, payload) {
   }
 }
 
-const ONLINE_TIMEOUT_MS = 180000; // 3 minutes without heartbeat = OFFLINE
+const ONLINE_TIMEOUT_MS = 300000;          // 5 minutes without heartbeat = UI OFFLINE
+const OFFLINE_ALERT_GRACE_MS = 420000;     // 7 minutes without heartbeat = Push OFFLINE alert + history 0-point
+const CONN_ALERT_COOLDOWN_MS = 600000;     // 10 minutes cooldown between duplicate offline push alerts
+const RECOVERY_MIN_SUSTAINED_MS = 45000;   // >= 45s sustained online (or >= 2 fresh heartbeats) before Online push
 
 function buildCompactStateSnapshot(db) {
   const now = Date.now();
@@ -198,9 +201,12 @@ function sanitizeHistoryArray(list) {
     const prev = i > 0 ? stage1[i - 1] : null;
     const next = i < stage1.length - 1 ? stage1[i + 1] : null;
     if (prev && next) {
+      const v = Number(h.voltage || 0);
       const w = Number(h.power || 0);
       const a = Number(h.current || 0);
       const e = Number(h.energy || 0);
+      const prevV = Number(prev.voltage || 0);
+      const nextV = Number(next.voltage || 0);
       const maxNeighborW = Math.max(Number(prev.power || 0), Number(next.power || 0));
       const maxNeighborA = Math.max(Number(prev.current || 0), Number(next.current || 0));
       const maxNeighborE = Math.max(Number(prev.energy || 0), Number(next.energy || 0));
@@ -208,7 +214,11 @@ function sanitizeHistoryArray(list) {
       const isIsolatedW = w > 200 && w > Math.max(maxNeighborW * 3.0, maxNeighborW + 150);
       const isIsolatedA = a > 0.9 && a > Math.max(maxNeighborA * 3.0, maxNeighborA + 0.6);
       const isIsolatedE = e > maxNeighborE + 2.0;
-      if (isIsolatedW || isIsolatedA || isIsolatedE) {
+      const isBriefZeroBlip =
+        v === 0 && w === 0 && a === 0 &&
+        prevV >= 60 && nextV >= 60 &&
+        (Number(next.time) - Number(prev.time)) <= 12 * 60 * 1000;
+      if (isIsolatedW || isIsolatedA || isIsolatedE || isBriefZeroBlip) {
         continue;
       }
     }
@@ -1914,7 +1924,7 @@ function startCloudBridgeWatcher() {
 }
 
 // -------------------------------------------------------------
-// 24/7 DEVICE ONLINE / OFFLINE CONNECTIVITY WATCHDOG
+// 24/7 DEVICE ONLINE / OFFLINE CONNECTIVITY WATCHDOG (2-Stage Anti-Flapping)
 // -------------------------------------------------------------
 function evaluateConnectivityWatchdog(db, now = Date.now()) {
   if (!db || !db.device || !db.device.lastSeen) return;
@@ -1925,19 +1935,23 @@ function evaluateConnectivityWatchdog(db, now = Date.now()) {
   const isNowOnline = ageMs < ONLINE_TIMEOUT_MS;
 
   if (!isNowOnline) {
-    const shouldAlertOffline =
-      db.device.offlineAlertSentForLastSeen !== lastSeenMs &&
-      (db.device.lastKnownOnline === true || ageMs < 24 * 3600 * 1000);
+    // Stage 1 (>= 5 min): UI shows Offline + zeroed live display telemetry
     const stateChanged = db.device.lastKnownOnline !== false;
     const hasNonZeroLive = Boolean(
       db.telemetry &&
       (Number(db.telemetry.voltage) > 0 || Number(db.telemetry.power) > 0 || Number(db.telemetry.current) > 0)
     );
 
-    if (shouldAlertOffline || stateChanged || hasNonZeroLive) {
-      db.device.lastKnownOnline = false;
-      db.device.offlineAlertSentForLastSeen = lastSeenMs;
+    // Reset any partial recovery counter while offline
+    if (db.device.recoveryFirstSeenAt || db.device.recoveryBeatCount) {
+      db.device.recoveryFirstSeenAt = 0;
+      db.device.recoveryBeatCount = 0;
+      db.device.recoveryLastBeatTs = 0;
+    }
 
+    let dbModified = false;
+    if (stateChanged || hasNonZeroLive) {
+      db.device.lastKnownOnline = false;
       // Zero out live display telemetry while preserving cumulative kWh energy
       db.telemetry = {
         ...(db.telemetry || {}),
@@ -1948,8 +1962,12 @@ function evaluateConnectivityWatchdog(db, now = Date.now()) {
         pf: 0,
         pzem_valid: false
       };
+      dbModified = true;
+    }
 
-      // Append a clean offline zero point once per offline episode
+    // Stage 2 (>= 7 min): Confirmed offline — log persistent 0-point + send high-priority Push (10m cooldown)
+    const isConfirmedOffline = ageMs >= OFFLINE_ALERT_GRACE_MS;
+    if (isConfirmedOffline) {
       const offlineTs = Math.min(now, lastSeenMs + ONLINE_TIMEOUT_MS);
       db.history = Array.isArray(db.history) ? db.history : [];
       const lastHist = db.history.length > 0 ? db.history[db.history.length - 1] : null;
@@ -1958,7 +1976,7 @@ function evaluateConnectivityWatchdog(db, now = Date.now()) {
         Number(lastHist.voltage) === 0 &&
         Number(lastHist.power) === 0 &&
         Number(lastHist.current) === 0 &&
-        Math.abs(Number(lastHist.time) - offlineTs) < 120000
+        Math.abs(Number(lastHist.time) - offlineTs) < 180000
       );
 
       if (!alreadyLoggedZero && offlineTs >= MIN_VALID_EPOCH_MS) {
@@ -1976,18 +1994,28 @@ function evaluateConnectivityWatchdog(db, now = Date.now()) {
         }
         historyDirty = true;
         scheduleHistoryFlush(25000);
+        dbModified = true;
       }
 
-      writeDb(db);
-      broadcastStateUpdate(db);
+      const lastAlertAt = Number(db.device.lastConnAlertAt || 0);
+      const cooldownPassed = (now - lastAlertAt) >= CONN_ALERT_COOLDOWN_MS;
+      const shouldAlertOffline =
+        db.device.offlineAlertSentForLastSeen !== lastSeenMs &&
+        ageMs < 24 * 3600 * 1000 &&
+        cooldownPassed;
 
       if (shouldAlertOffline) {
-        console.log(`[Connectivity Watchdog] 🔴 ESP32 OFFLINE (lastSeen ${Math.round(ageMs / 1000)}s ago) — sending push alert`);
+        db.device.offlineAlertSentForLastSeen = lastSeenMs;
+        db.device.offlinePushActive = true;
+        db.device.lastConnAlertAt = now;
+        dbModified = true;
+
+        console.log(`[Connectivity Watchdog] 🔴 ESP32 CONFIRMED OFFLINE (lastSeen ${Math.round(ageMs / 1000)}s ago) — sending push alert`);
         notifyEngine.sendNotification({
           appId: 'my-webapp',
           appName: 'Smart Power',
           title: 'ระบบออฟไลน์',
-          body: 'ขาดการเชื่อมต่อจากบอร์ด ESP32 เกิน 3 นาที',
+          body: 'ขาดการเชื่อมต่อจากบอร์ด ESP32 เกิน 7 นาที',
           url: './index.html?tab=notif',
           priority: 'high',
           data: { event: 'offline', type: 'warning', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
@@ -1998,28 +2026,67 @@ function evaluateConnectivityWatchdog(db, now = Date.now()) {
         });
       }
     }
-  } else {
-    if (db.device.lastKnownOnline === false) {
-      db.device.lastKnownOnline = true;
+
+    if (dbModified) {
       writeDb(db);
       broadcastStateUpdate(db);
-
-      console.log('[Connectivity Watchdog] 🟢 ESP32 ONLINE — sending recovery push alert');
-      notifyEngine.sendNotification({
-        appId: 'my-webapp',
-        appName: 'Smart Power',
-        title: 'ระบบออนไลน์แล้ว',
-        body: 'บอร์ด ESP32 กลับมาเชื่อมต่อปกติ',
-        url: './index.html?tab=notif',
-        priority: 'high',
-        data: { event: 'online', type: 'system', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
-      }).then(result => {
-        if (result && result.message) broadcastSSE('new_message', result.message);
-      }).catch(err => {
-        console.error('[Connectivity Watchdog] Online push error:', err.message);
-      });
+    }
+  } else {
+    // Device is currently ONLINE (< 5 min since lastSeen)
+    let dbModified = false;
+    if (db.device.lastKnownOnline === false) {
+      db.device.lastKnownOnline = true;
+      if (db.device.offlinePushActive) {
+        db.device.recoveryFirstSeenAt = now;
+        db.device.recoveryBeatCount = 1;
+        db.device.recoveryLastBeatTs = lastSeenMs;
+      }
+      dbModified = true;
+      broadcastStateUpdate(db);
     } else if (db.device.lastKnownOnline === undefined) {
       db.device.lastKnownOnline = true;
+      dbModified = true;
+    }
+
+    // Only fire Online push AFTER an actual Offline push was sent AND sustained recovery (>= 2 fresh beats OR >= 45s)
+    if (db.device.offlinePushActive === true) {
+      if (!db.device.recoveryFirstSeenAt) {
+        db.device.recoveryFirstSeenAt = now;
+        db.device.recoveryBeatCount = 1;
+        db.device.recoveryLastBeatTs = lastSeenMs;
+        dbModified = true;
+      } else if (lastSeenMs > Number(db.device.recoveryLastBeatTs || 0)) {
+        db.device.recoveryBeatCount = Number(db.device.recoveryBeatCount || 0) + 1;
+        db.device.recoveryLastBeatTs = lastSeenMs;
+        dbModified = true;
+      }
+
+      const sustainedMs = now - Number(db.device.recoveryFirstSeenAt || now);
+      if (Number(db.device.recoveryBeatCount || 0) >= 2 || sustainedMs >= RECOVERY_MIN_SUSTAINED_MS) {
+        db.device.offlinePushActive = false;
+        db.device.recoveryFirstSeenAt = 0;
+        db.device.recoveryBeatCount = 0;
+        db.device.recoveryLastBeatTs = 0;
+        dbModified = true;
+
+        console.log(`[Connectivity Watchdog] 🟢 ESP32 CONFIRMED ONLINE (${Math.round(sustainedMs / 1000)}s sustained) — sending recovery push alert`);
+        notifyEngine.sendNotification({
+          appId: 'my-webapp',
+          appName: 'Smart Power',
+          title: 'ระบบออนไลน์แล้ว',
+          body: 'บอร์ด ESP32 กลับมาเชื่อมต่อปกติ',
+          url: './index.html?tab=notif',
+          priority: 'high',
+          data: { event: 'online', type: 'system', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
+        }).then(result => {
+          if (result && result.message) broadcastSSE('new_message', result.message);
+        }).catch(err => {
+          console.error('[Connectivity Watchdog] Online push error:', err.message);
+        });
+      }
+    }
+
+    if (dbModified) {
       writeDb(db);
     }
   }
