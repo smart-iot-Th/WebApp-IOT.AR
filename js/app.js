@@ -845,21 +845,40 @@ window.saveControlSettings = function() {
   alert('บันทึกและซิงค์สถานะการควบคุมเรียบร้อยแล้ว ✅');
 };
 
-// --- SCREEN 3: SMOOTH MONOTONE SPLINE CHARTS (PROPORTIONAL & ZERO-CLIP) ---
-function getSmoothSplinePath(pts) {
-  if (!pts || pts.length === 0) return '';
-  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  if (pts.length === 2) {
-    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
-  }
+// --- SCREEN 3: SMOOTH MONOTONE SPLINE CHARTS (PROPORTIONAL, ZERO-CLIP, ZERO FLOATING DOTS) ---
+// Single Source of Truth: เตรียมชุดพิกัดเดียวสำหรับทั้งการลากเส้น (path) และการวาดจุด (circle)
+// โดยห้ามให้จุดออฟไลน์ (isOfflineGap, 0V) มาทับลบจุดข้อมูลจริงที่มีค่า Y ต่างกันเด็ดขาด
+function prepareSplinePoints(pts) {
+  if (!Array.isArray(pts) || pts.length === 0) return [];
+  if (pts.length === 1) return [pts[0]];
 
   const cleanPts = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
-    if (pts[i].x - cleanPts[cleanPts.length - 1].x >= 1.2) cleanPts.push(pts[i]);
-    else cleanPts[cleanPts.length - 1] = pts[i];
+    const cur = pts[i];
+    const last = cleanPts[cleanPts.length - 1];
+    const dx = cur.x - last.x;
+    const dy = Math.abs(cur.y - last.y);
+
+    // เก็บไว้เสมอถ้าห่างแกน X >= 1.2px หรือมีการกระโดดของค่าแกน Y >= 1.5px (เช่น พุ่งขึ้นจาก 0 หรือดิ่งลง 0)
+    if (dx >= 1.2 || dy >= 1.5) {
+      cleanPts.push(cur);
+    } else {
+      // อยู่พิกเซลใกล้กันและค่าแทบเท่ากัน: ให้ความสำคัญเก็บจุดข้อมูลจริง (ไม่ใช่ isOfflineGap) ไว้ก่อน
+      const lastIsGap = Boolean(last.item && last.item.isOfflineGap);
+      const curIsGap = Boolean(cur.item && cur.item.isOfflineGap);
+      if (lastIsGap || !curIsGap) {
+        cleanPts[cleanPts.length - 1] = cur;
+      }
+    }
   }
-  if (cleanPts.length < 2) {
-    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[pts.length - 1].x.toFixed(1)} ${pts[pts.length - 1].y.toFixed(1)}`;
+  return cleanPts;
+}
+
+function getSmoothSplinePath(cleanPts) {
+  if (!cleanPts || cleanPts.length === 0) return '';
+  if (cleanPts.length === 1) return `M ${cleanPts[0].x.toFixed(1)} ${cleanPts[0].y.toFixed(1)}`;
+  if (cleanPts.length === 2) {
+    return `M ${cleanPts[0].x.toFixed(1)} ${cleanPts[0].y.toFixed(1)} L ${cleanPts[1].x.toFixed(1)} ${cleanPts[1].y.toFixed(1)}`;
   }
 
   let d = `M ${cleanPts[0].x.toFixed(1)} ${cleanPts[0].y.toFixed(1)}`;
@@ -870,14 +889,16 @@ function getSmoothSplinePath(pts) {
     const p3 = i < cleanPts.length - 2 ? cleanPts[i + 2] : p2;
     const dx = p2.x - p1.x;
 
-    // หากจุดห่างกันมากเกิน 85px (เช่น บอร์ดปิดพักไปหลายชั่วโมง) ให้ลากเส้นตรงสะอาดๆ ไม่โค้งย้อยหลอกตา
-    if (dx > 85) {
+    // หากจุดชิดกันมาก (< 1.5px เช่น ขอบขึ้น-ลงช่วงออฟไลน์) หรือห่างมาก (> 85px) ให้ลากเส้นตรงสะอาดๆ รับกับทุกจุดเป๊ะ
+    if (dx < 1.5 || dx > 85) {
       d += ` L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
       continue;
     }
 
-    let s1 = (p2.y - p0.y) / ((p2.x - p0.x) || 1);
-    let s2 = (p3.y - p1.y) / ((p3.x - p1.x) || 1);
+    const span1 = p2.x - p0.x;
+    const span2 = p3.x - p1.x;
+    let s1 = span1 >= 1.0 ? (p2.y - p0.y) / span1 : 0;
+    let s2 = span2 >= 1.0 ? (p3.y - p1.y) / span2 : 0;
     if ((p2.y - p1.y) * (p1.y - p0.y) <= 0) s1 = 0;
     if ((p3.y - p2.y) * (p2.y - p1.y) <= 0) s2 = 0;
 
@@ -994,19 +1015,32 @@ function renderSingleSplineChart({
     rawInWindow.push({ time: now, val: Number(currentVal), isLive: true });
   }
 
-  // จัดกลุ่มตามเวลา โดยรักษาค่าสูงสุด (Peak) สำหรับ Power/Current/Energy และใช้ค่าจริงล่าสุดสำหรับจุดขวาสุด
+  // จัดกลุ่มตามเวลา โดยรักษาค่าสูงสุด (Peak) สำหรับ Power/Current/Energy, เฉลี่ยเฉพาะค่า > 0 สำหรับ Voltage (ไม่เอา 0V มาถ่วงเป็น 125V), และใช้ค่าจริงล่าสุดสำหรับจุดขวาสุด
   const bucketMap = new Map();
   for (const s of rawInWindow) {
     const key = s.isLive ? 'LIVE_NOW' : String(Math.floor(s.time / bucketMs));
     const prev = bucketMap.get(key);
     if (!prev) {
-      bucketMap.set(key, { time: s.time, sum: s.val, max: s.val, lastVal: s.val, count: 1, isLive: Boolean(s.isLive) });
+      bucketMap.set(key, {
+        time: s.time,
+        sum: s.val,
+        posSum: s.val > 0 ? s.val : 0,
+        posCount: s.val > 0 ? 1 : 0,
+        max: s.val,
+        lastVal: s.val,
+        count: 1,
+        isLive: Boolean(s.isLive)
+      });
     } else {
       if (s.time >= prev.time) {
         prev.time = s.time;
         prev.lastVal = s.val;
       }
       prev.sum += s.val;
+      if (s.val > 0) {
+        prev.posSum += s.val;
+        prev.posCount += 1;
+      }
       prev.max = Math.max(prev.max, s.val);
       prev.count += 1;
       if (s.isLive) prev.isLive = true;
@@ -1018,6 +1052,7 @@ function renderSingleSplineChart({
     .map(b => {
       let val = b.sum / b.count;
       if (b.isLive) val = b.lastVal;
+      else if (metricType === 'voltage') val = b.posCount > 0 ? (b.posSum / b.posCount) : 0;
       else if (metricType === 'power' || metricType === 'current' || metricType === 'energy') val = b.max;
       return { time: b.time, val, isLive: b.isLive };
     });
@@ -1026,7 +1061,7 @@ function renderSingleSplineChart({
   const isDropToZeroMetric = metricType === 'power' || metricType === 'voltage' || metricType === 'current';
   const gapThresholdMs = currentChartRange === '30d'
     ? 5 * 3600 * 1000
-    : (currentChartRange === '7d' ? 90 * 60 * 1000 : 15 * 60 * 1000);
+    : (currentChartRange === '7d' ? 150 * 60 * 1000 : 15 * 60 * 1000);
 
   let inWindow = [];
   if (isDropToZeroMetric && bucketed.length >= 2) {
@@ -1146,26 +1181,29 @@ function renderSingleSplineChart({
     return { x, y, item };
   });
 
-  const linePath = getSmoothSplinePath(pts);
+  const drawnPts = prepareSplinePoints(pts);
+  const linePath = getSmoothSplinePath(drawnPts);
   if (lineEl) lineEl.setAttribute('d', linePath);
-  if (areaEl && pts.length > 0) {
-    areaEl.setAttribute('d', `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${yBotLine} L ${pts[0].x.toFixed(1)} ${yBotLine} Z`);
+  if (areaEl && drawnPts.length > 0) {
+    areaEl.setAttribute('d', `${linePath} L ${drawnPts[drawnPts.length - 1].x.toFixed(1)} ${yBotLine} L ${drawnPts[0].x.toFixed(1)} ${yBotLine} Z`);
   }
 
-  // วาดจุดกลมโดยเว้นระยะห่างตามพิกเซลจริง (>= 32px) ไม่ให้จุดซ้อนทับกันเป็นก้อน และเน้นจุดปัจจุบันขวาสุดเสมอ
-  if (pointsEl) {
+  // วาดจุดกลมจาก drawnPts (ชุดพิกัดเดียวกับเส้นกราฟ 100% — ไม่มีวันเกิดจุดลอยหลุดจากเส้น!) เว้นระยะห่างตามพิกเซลจริง (>= 32px) และเน้นจุดขวาสุดเสมอ
+  if (pointsEl && drawnPts.length > 0) {
     const picked = [];
     let lastDotX = -999;
-    for (let i = 0; i < pts.length - 1; i++) {
-      if (pts[i].item && pts[i].item.isOfflineGap) continue;
-      if (pts[i].x - lastDotX >= 32) {
-        if (pts[pts.length - 1].x - pts[i].x >= 14) {
-          picked.push(pts[i]);
-          lastDotX = pts[i].x;
+    const lastDrawn = drawnPts[drawnPts.length - 1];
+    for (let i = 0; i < drawnPts.length - 1; i++) {
+      const p = drawnPts[i];
+      if (p.item && p.item.isOfflineGap) continue;
+      if (p.x - lastDotX >= 32) {
+        if (lastDrawn.x - p.x >= 14) {
+          picked.push(p);
+          lastDotX = p.x;
         }
       }
     }
-    picked.push(pts[pts.length - 1]); // จุดขวาสุด (ค่าปัจจุบัน) แสดงเสมอ
+    picked.push(lastDrawn); // จุดขวาสุด (ค่าปัจจุบัน) แสดงเสมอ
 
     pointsEl.innerHTML = picked.map((p, idx) => {
       const isLast = idx === picked.length - 1;
@@ -1228,6 +1266,18 @@ function filterIsolatedSpikes(sortedList) {
       if (v === 0 && w === 0 && a === 0 && prevV >= 60 && nextV >= 60 && (Number(next.time) - Number(prev.time)) <= 12 * 60 * 1000) {
         continue;
       }
+
+      // Drop stale ghost replay points (active load > 5W replayed > 3h later with identical V/W/A/E during offline period)
+      const prevGap = Number(cur.time) - Number(prev.time);
+      const nextGap = Number(next.time) - Number(cur.time);
+      const sameAsPrev = prevV === v && Number(prev.power || 0) === w && Number(prev.current || 0) === a && Number(prev.energy || 0) === e;
+      const sameAsNext = nextV === v && Number(next.power || 0) === w && Number(next.current || 0) === a && Number(next.energy || 0) === e;
+      const isStaleReplay = w > 5 && (
+        (prevGap > 3 * 3600 * 1000 && sameAsPrev) ||
+        (prevGap > 3 * 3600 * 1000 && Number(prev.energy || 0) === e && nextGap > 3 * 3600 * 1000 && sameAsNext) ||
+        (prevV === 0 && Number(prev.energy || 0) === e && prevGap > 3 * 3600 * 1000 && (nextV === 0 || nextGap > 3 * 3600 * 1000))
+      );
+      if (isStaleReplay) continue;
     }
     out.push(cur);
   }

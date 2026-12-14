@@ -218,7 +218,16 @@ function sanitizeHistoryArray(list) {
         v === 0 && w === 0 && a === 0 &&
         prevV >= 60 && nextV >= 60 &&
         (Number(next.time) - Number(prev.time)) <= 12 * 60 * 1000;
-      if (isIsolatedW || isIsolatedA || isIsolatedE || isBriefZeroBlip) {
+      const prevGap = Number(h.time) - Number(prev.time);
+      const nextGap = Number(next.time) - Number(h.time);
+      const sameAsPrev = prevV === v && Number(prev.power || 0) === w && Number(prev.current || 0) === a && Number(prev.energy || 0) === e;
+      const sameAsNext = nextV === v && Number(next.power || 0) === w && Number(next.current || 0) === a && Number(next.energy || 0) === e;
+      const isStaleReplay = w > 5 && (
+        (prevGap > 3 * 3600 * 1000 && sameAsPrev) ||
+        (prevGap > 3 * 3600 * 1000 && Number(prev.energy || 0) === e && nextGap > 3 * 3600 * 1000 && sameAsNext) ||
+        (prevV === 0 && Number(prev.energy || 0) === e && prevGap > 3 * 3600 * 1000 && (nextV === 0 || nextGap > 3 * 3600 * 1000))
+      );
+      if (isIsolatedW || isIsolatedA || isIsolatedE || isBriefZeroBlip || isStaleReplay) {
         continue;
       }
     }
@@ -1652,7 +1661,8 @@ function startGitHubTelemetryPoller() {
       if (t.uptime_sec !== undefined) db.device.uptime_sec = Number(t.uptime_sec);
 
       db.history = sanitizeHistoryArray(db.history || []);
-      if (isSane && hasPzem && (Number(t.voltage) > 0 || db.telemetry.pzem_valid)) {
+      // บันทึกประวัติจาก GitHub เฉพาะเมื่อข้อมูลยังสดใหม่ (isFresh) ป้องกันการนำค่าเก่าตอนบอร์ดออฟไลน์มาบันทึกซ้ำเป็นจุดผี
+      if (isFresh && isSane && hasPzem && (Number(t.voltage) > 0 || db.telemetry.pzem_valid)) {
         appendHistoryPoint(db, {
           time: !Number.isNaN(remoteMs) ? remoteMs : now,
           voltage: db.telemetry.voltage,
