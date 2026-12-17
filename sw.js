@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-power-iot-v41';
+const CACHE_NAME = 'smart-power-iot-v42';
 const SW_CONFIG_CACHE = 'iot-device-config-v1';
 const CLOUD_PUSH_SERVER = 'https://webapp-iot-ar.onrender.com';
 const BUILT_IN_VAPID_PUBLIC_KEY = 'BCurPl0IoT9oe-VY2goysFEKDRfXk9FywYc_EDfl8EUw2NHI8GaJP0t7lr-LHdM3tk9lg7ZXzvriJ2KfkFy_ByU';
@@ -8,19 +8,26 @@ const ASSETS_TO_CACHE = [
   './index.html',
   './manifest.webmanifest',
   './css/style.css',
+  './css/power-ui.css',
   './css/components.css',
   './sdk/notify-model.js',
+  './js/ui-kit.js',
   './js/pwa.js',
   './js/storage.js',
-  './assets/login_hero.png',
-  './assets/iot_banner.png',
+  './js/notification.js',
+  './js/app.js',
   './assets/avatar.png',
   './assets/icons/favicon.png',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
-  './assets/icons/apple-touch-icon.png',
-  './assets/icons/app-logo.png'
+  './assets/icons/apple-touch-icon.png'
 ];
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

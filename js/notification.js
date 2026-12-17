@@ -15,7 +15,6 @@
   const DELETED_IDS_KEY = 'smartpower_deleted_notifs_v1';
   const CLEARED_BEFORE_KEY = 'smartpower_cleared_before_v1';
   const LAST_ONLINE_KEY = 'smartpower_last_online_v1';
-  const STORAGE_HUB_URL_KEY = 'iot_notifyhub_url_v3';
   const CLOUD_RENDER_HUB = 'https://webapp-iot-ar.onrender.com';
   const DEFAULT_APP_ID = 'my-webapp';
   const COOLDOWN_MS = 5 * 60 * 1000;
@@ -60,15 +59,68 @@
       return window.__discoveredHubUrl;
     }
     const host = window.location.hostname;
+    const port = window.location.port;
     if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
+      ((host === 'localhost' || host === '127.0.0.1') && port === '3000') ||
       host.endsWith('.trycloudflare.com') ||
       host.endsWith('.onrender.com')
     ) {
       return window.location.origin;
     }
     return CLOUD_RENDER_HUB;
+  }
+
+  function isQuietHoursActive(isCritical = false) {
+    try {
+      const qh = window.FarmStorage && typeof window.FarmStorage.getQuietHours === 'function'
+        ? window.FarmStorage.getQuietHours()
+        : null;
+      if (!qh || !qh.enabled) return false;
+      if (isCritical && qh.allowCritical !== false) return false;
+
+      const parseMin = (str, fallback) => {
+        const parts = String(str || '').split(':');
+        if (parts.length !== 2) return fallback;
+        const h = Number(parts[0]);
+        const m = Number(parts[1]);
+        if (!Number.isFinite(h) || !Number.isFinite(m)) return fallback;
+        return h * 60 + m;
+      };
+      const startMin = parseMin(qh.start, 23 * 60);
+      const endMin = parseMin(qh.end, 7 * 60);
+      const now = new Date();
+      const curMin = now.getHours() * 60 + now.getMinutes();
+
+      if (startMin === endMin) return false;
+      if (startMin < endMin) {
+        return curMin >= startMin && curMin < endMin;
+      }
+      return curMin >= startMin || curMin < endMin;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isCriticalAlert(title = '', meta = {}) {
+    const metric = String((meta && meta.metric) || '').toLowerCase();
+    if (['outage', 'power', 'current', 'voltage', 'overload', 'safety'].includes(metric)) return true;
+    const t = String(title || '');
+    return /ไฟดับ|เกินโหลด|overload|ตัดโหลด|แรงดันไฟสูง|กระแสไฟเกิน/i.test(t);
+  }
+
+  async function uiConfirm(opts) {
+    if (window.AppUI && typeof window.AppUI.confirm === 'function') {
+      return await window.AppUI.confirm(opts);
+    }
+    return true;
+  }
+
+  function uiToast(msg, type = 'info') {
+    if (window.AppUI && typeof window.AppUI.toast === 'function') {
+      window.AppUI.toast(msg, type);
+    } else if (typeof window.showPowerToast === 'function') {
+      window.showPowerToast(msg);
+    }
   }
 
   function getNotifyModel() {
@@ -244,7 +296,10 @@
       const model = getNotifyModel();
 
       if (playSound) {
-        model.playAlertSound(type === 'warning' ? 'high' : 'normal');
+        const critical = isCriticalAlert(title, meta);
+        if (!isQuietHoursActive(critical)) {
+          model.playAlertSound(type === 'warning' ? 'high' : 'normal');
+        }
       }
 
       if (sendToHub) {
@@ -300,8 +355,15 @@
       this.updateBadges();
     },
 
-    clearAll() {
-      if (!confirm('คุณต้องการล้างประวัติการแจ้งเตือนทั้งหมดใช่หรือไม่?')) return;
+    async clearAll() {
+      const ok = await uiConfirm({
+        title: 'ล้างประวัติการแจ้งเตือน',
+        message: 'คุณต้องการล้างประวัติการแจ้งเตือนทั้งหมดใช่หรือไม่?',
+        confirmText: 'ล้างทั้งหมด',
+        cancelText: 'ยกเลิก',
+        danger: true
+      });
+      if (!ok) return;
       const deleted = loadDeletedIds();
       loadNotifs().forEach(item => {
         if (item && item.id) {
@@ -316,6 +378,7 @@
       saveNotifs([]);
       this.render();
       this.updateBadges();
+      uiToast('🗑️ ล้างประวัติการแจ้งเตือนแล้ว', 'success');
     },
 
     setFilter(cat) {
@@ -360,6 +423,23 @@
       const container = document.getElementById(containerId);
       if (!container) return;
 
+      if (!container.dataset.notifEventsBound) {
+        container.dataset.notifEventsBound = '1';
+        container.addEventListener('click', (e) => {
+          const delBtn = e.target && e.target.closest('button[data-notif-del]');
+          if (delBtn) {
+            e.stopPropagation();
+            const id = delBtn.dataset.notifDel;
+            if (id) IoTNotification.deleteItem(id);
+            return;
+          }
+          const row = e.target && e.target.closest('.notif-item-row[data-notif-id]');
+          if (row && row.dataset.notifId) {
+            IoTNotification.markAsRead(row.dataset.notifId);
+          }
+        });
+      }
+
       const list = loadNotifs();
       const filtered = currentFilter === 'all'
         ? list
@@ -381,7 +461,7 @@
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
               </svg>
             </div>
-            <div class="notif-empty-title">${emptyTitle}</div>
+            <div class="notif-empty-title">${escapeHtml(emptyTitle)}</div>
             <div class="notif-empty-sub">เมื่อเกิดเหตุการณ์สำคัญหรือความผิดปกติ ระบบจะแสดงรายการที่นี่อัตโนมัติ</div>
           </div>
         `;
@@ -402,10 +482,10 @@
           ? window.NotifyModel.parseTargetTag(item.desc || '').cleanBody
           : (item.desc || '');
 
-        const safeId = escapeHtml(String(item.id)).replace(/'/g, "\\'");
+        const safeIdAttr = escapeHtml(String(item.id));
 
         return `
-          <div class="notif-item-row ${isUnread ? 'unread' : 'read'}" onclick="IoTNotification.markAsRead('${safeId}')">
+          <div class="notif-item-row ${isUnread ? 'unread' : 'read'}" data-notif-id="${safeIdAttr}">
             <div class="notif-item-icon ${typeBadgeClass}">
               ${iconHtml}
             </div>
@@ -414,12 +494,12 @@
                 <h3 class="notif-item-title">${escapeHtml(cleanTitle)}</h3>
                 <div class="notif-item-meta">
                   ${isUnread ? '<span class="notif-item-dot" title="ยังไม่อ่าน"></span>' : ''}
-                  <span class="notif-item-time">${timeFormatted}</span>
+                  <span class="notif-item-time">${escapeHtml(timeFormatted)}</span>
                 </div>
               </div>
               <p class="notif-item-desc">${escapeHtml(cleanDesc)}</p>
             </div>
-            <button class="notif-item-del" type="button" onclick="event.stopPropagation(); IoTNotification.deleteItem('${safeId}')" aria-label="ลบรายการนี้" title="ลบรายการนี้">
+            <button class="notif-item-del" type="button" data-notif-del="${safeIdAttr}" aria-label="ลบรายการนี้" title="ลบรายการนี้">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
           </div>
@@ -686,8 +766,16 @@
         if (btn) btn.disabled = true;
 
         if (currentlyActive) {
-          if (confirm('เครื่องนี้เปิดรับแจ้งเตือนอยู่แล้ว ต้องการปิดรับการแจ้งเตือนตอนดับหน้าจอบนเครื่องนี้หรือไม่?')) {
+          const ok = await uiConfirm({
+            title: 'ปิดรับการแจ้งเตือน',
+            message: 'เครื่องนี้เปิดรับแจ้งเตือนอยู่แล้ว ต้องการปิดรับการแจ้งเตือนตอนดับหน้าจอบนเครื่องนี้หรือไม่?',
+            confirmText: 'ปิดรับแจ้งเตือน',
+            cancelText: 'ยกเลิก',
+            danger: true
+          });
+          if (ok) {
             await model.unsubscribe();
+            uiToast('🔕 ปิดรับการแจ้งเตือนบนเครื่องนี้แล้ว', 'info');
           }
         } else {
           const result = await model.subscribe({ appId: '*' });
@@ -701,11 +789,12 @@
             body: `${devName} พร้อมรับแจ้งเตือน`,
             priority: 'high'
           });
+          uiToast('🔔 เปิดรับการแจ้งเตือนบนเครื่องนี้แล้ว', 'success');
         }
 
         await this.updatePushCardUI();
       } catch (err) {
-        alert('⚠️ ' + err.message);
+        uiToast('⚠️ ' + err.message, 'error');
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -879,9 +968,12 @@
           const isRecent = item.time >= (pageLoadTime - 5000);
           if ((subscribed || isConnWatchdog) && (initialServerSyncDone || isRecent) && !model._hasDelivered(item.rawId)) {
             model._markDelivered(item.rawId);
-            model.playAlertSound((item.type === 'warning' || isConnWatchdog) ? 'high' : 'normal');
-            if (subscribed) {
-              await model.showLocalNotification(item.title, item.desc, { id: item.id });
+            const critical = isCriticalAlert(item.title, item.meta);
+            if (!isQuietHoursActive(critical)) {
+              model.playAlertSound((item.type === 'warning' || isConnWatchdog) ? 'high' : 'normal');
+              if (subscribed) {
+                await model.showLocalNotification(item.title, item.desc, { id: item.id });
+              }
             }
           }
         }
@@ -947,7 +1039,10 @@
             const rawId = String(p.id || ('push_' + Date.now()));
             if (!model._hasDelivered(rawId)) {
               model._markDelivered(rawId);
-              model.playAlertSound(p.priority === 'high' ? 'high' : 'normal');
+              const critical = isCriticalAlert(p.title, p.data || {});
+              if (!isQuietHoursActive(critical)) {
+                model.playAlertSound(p.priority === 'high' ? 'high' : 'normal');
+              }
             }
 
             this.addNotif({

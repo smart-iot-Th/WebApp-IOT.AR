@@ -1,5 +1,5 @@
 /**
- * Smart Power IoT (PZEM-004T) Storage & State Manager
+ * Smart Power IoT (PZEM-004T) Storage & State Manager (v8.0)
  */
 
 const STORAGE_KEYS = {
@@ -9,7 +9,13 @@ const STORAGE_KEYS = {
   CONTROL_MODE: 'smartpower_control_mode',
   SENSOR_TARGETS: 'smartpower_targets',
   NOTIFS: 'smartfarm_notifs',
-  HISTORY_CACHE: 'smartpower_history_cache_v1'
+  HISTORY_CACHE: 'smartpower_history_cache_v1',
+  SCHEDULES: 'smartpower_schedules_v1',
+  TIMERS: 'smartpower_timers_v1',
+  BILLING: 'smartpower_billing_v1',
+  SAFETY: 'smartpower_safety_v1',
+  QUIET_HOURS: 'smartpower_quiet_hours_v1',
+  APP_PIN_HASH: 'smartpower_app_pin_hash_v1'
 };
 
 const DEFAULT_DEVICES = {
@@ -36,6 +42,27 @@ const DEFAULT_TARGETS = {
   freqMax: 51.0,
   pfMin: 0.70,
   tariffRate: 4.20
+};
+
+const DEFAULT_BILLING = {
+  mode: 'flat',
+  tariffRate: 4.20,
+  ftRate: 0.3972,
+  billingDay: 1,
+  baselineKwh: 0,
+  baselineSetAt: 0
+};
+
+const DEFAULT_SAFETY = {
+  autoCutoffEnabled: false,
+  autoCutoffDelaySec: 30
+};
+
+const DEFAULT_QUIET_HOURS = {
+  enabled: false,
+  start: '23:00',
+  end: '07:00',
+  allowCritical: true
 };
 
 const FarmStorage = {
@@ -108,6 +135,160 @@ const FarmStorage = {
     return merged;
   },
 
+  getBilling() {
+    const data = localStorage.getItem(STORAGE_KEYS.BILLING);
+    const targets = this.getTargets();
+    if (!data) return { ...DEFAULT_BILLING, tariffRate: Number(targets.tariffRate || 4.20) };
+    try {
+      return { ...DEFAULT_BILLING, ...JSON.parse(data) };
+    } catch (_) {
+      return { ...DEFAULT_BILLING, tariffRate: Number(targets.tariffRate || 4.20) };
+    }
+  },
+
+  setBilling(billing) {
+    const merged = { ...this.getBilling(), ...(billing || {}) };
+    try {
+      localStorage.setItem(STORAGE_KEYS.BILLING, JSON.stringify(merged));
+    } catch (_) {}
+    if (merged.tariffRate && Number.isFinite(Number(merged.tariffRate))) {
+      this.setTargets({ tariffRate: Number(merged.tariffRate) });
+    }
+    return merged;
+  },
+
+  getSafety() {
+    const data = localStorage.getItem(STORAGE_KEYS.SAFETY);
+    if (!data) return { ...DEFAULT_SAFETY };
+    try {
+      return { ...DEFAULT_SAFETY, ...JSON.parse(data) };
+    } catch (_) {
+      return { ...DEFAULT_SAFETY };
+    }
+  },
+
+  setSafety(safety) {
+    const merged = { ...this.getSafety(), ...(safety || {}) };
+    try {
+      localStorage.setItem(STORAGE_KEYS.SAFETY, JSON.stringify(merged));
+    } catch (_) {}
+    return merged;
+  },
+
+  getQuietHours() {
+    const data = localStorage.getItem(STORAGE_KEYS.QUIET_HOURS);
+    if (!data) return { ...DEFAULT_QUIET_HOURS };
+    try {
+      return { ...DEFAULT_QUIET_HOURS, ...JSON.parse(data) };
+    } catch (_) {
+      return { ...DEFAULT_QUIET_HOURS };
+    }
+  },
+
+  setQuietHours(qh) {
+    const merged = { ...this.getQuietHours(), ...(qh || {}) };
+    try {
+      localStorage.setItem(STORAGE_KEYS.QUIET_HOURS, JSON.stringify(merged));
+    } catch (_) {}
+    return merged;
+  },
+
+  getSchedules() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.SCHEDULES);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  },
+
+  setSchedules(list) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(Array.isArray(list) ? list : []));
+    } catch (_) {}
+    return Array.isArray(list) ? list : [];
+  },
+
+  getTimers() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.TIMERS);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  },
+
+  setTimers(obj) {
+    const clean = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+    try {
+      localStorage.setItem(STORAGE_KEYS.TIMERS, JSON.stringify(clean));
+    } catch (_) {}
+    return clean;
+  },
+
+  getAppPinHash() {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.APP_PIN_HASH) || '';
+    } catch (_) {
+      return '';
+    }
+  },
+
+  setAppPinHash(hash) {
+    try {
+      if (hash) localStorage.setItem(STORAGE_KEYS.APP_PIN_HASH, String(hash));
+      else localStorage.removeItem(STORAGE_KEYS.APP_PIN_HASH);
+    } catch (_) {}
+  },
+
+  async hashPin(pin) {
+    const salted = `sp-iot-v8:${String(pin || '')}`;
+    try {
+      if (window.crypto && window.crypto.subtle) {
+        const buf = new TextEncoder().encode(salted);
+        const digest = await window.crypto.subtle.digest('SHA-256', buf);
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (_) {}
+    // Fallback deterministic hash for non-HTTPS LAN testing
+    let h = 2166136261;
+    for (let i = 0; i < salted.length; i++) {
+      h ^= salted.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return 'fnv1a_' + (h >>> 0).toString(16);
+  },
+
+  exportAll() {
+    return {
+      version: '8.0.0',
+      exportedAt: new Date().toISOString(),
+      theme: this.getTheme(),
+      relayNames: this.getRelayNames(),
+      targets: this.getTargets(),
+      billing: this.getBilling(),
+      safety: this.getSafety(),
+      quietHours: this.getQuietHours(),
+      schedules: this.getSchedules()
+    };
+  },
+
+  importAll(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    if (payload.theme === 'dark' || payload.theme === 'light') this.setTheme(payload.theme);
+    if (payload.relayNames && typeof payload.relayNames === 'object') this.setRelayNames(payload.relayNames);
+    if (payload.targets && typeof payload.targets === 'object') this.setTargets(payload.targets);
+    if (payload.billing && typeof payload.billing === 'object') this.setBilling(payload.billing);
+    if (payload.safety && typeof payload.safety === 'object') this.setSafety(payload.safety);
+    if (payload.quietHours && typeof payload.quietHours === 'object') this.setQuietHours(payload.quietHours);
+    if (Array.isArray(payload.schedules)) this.setSchedules(payload.schedules);
+    return true;
+  },
+
   getHistoryCache() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.HISTORY_CACHE);
@@ -161,7 +342,6 @@ const FarmStorage = {
       try {
         localStorage.setItem(STORAGE_KEYS.HISTORY_CACHE, JSON.stringify(slim));
       } catch (_) {
-        // Quota fallback: keep latest 300 points
         try {
           localStorage.setItem(STORAGE_KEYS.HISTORY_CACHE, JSON.stringify(slim.slice(-300)));
         } catch (__) {}

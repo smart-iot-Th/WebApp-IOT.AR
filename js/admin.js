@@ -9,13 +9,34 @@
 (function (window) {
   'use strict';
 
-  const ADMIN_PIN_DEFAULT = 'admin1234';
   const STORAGE_AUTH_KEY = 'iot_admin_auth_v1';
   const STORAGE_THEME_KEY = 'iot_admin_theme';
   const STORAGE_APP_ID_KEY = 'iot_notifyhub_appid';
   const CLOUD_RENDER_HUB = 'https://webapp-iot-ar.onrender.com';
   const STORAGE_CACHED_HUB_KEY = 'smartpower_cached_hub_v1';
   const GITHUB_RAW_STATE_URL = 'https://raw.githubusercontent.com/smart-iot-Th/Server-ESP32/main/data/state.json';
+
+  function uiToast(msg, type = 'info', opts = {}) {
+    if (window.AppUI && typeof window.AppUI.toast === 'function') {
+      window.AppUI.toast(msg, type, opts);
+    } else {
+      console.log(`[Admin ${type}]`, msg);
+    }
+  }
+
+  async function uiConfirm(opts) {
+    if (window.AppUI && typeof window.AppUI.confirm === 'function') {
+      return await window.AppUI.confirm(opts);
+    }
+    return true;
+  }
+
+  async function uiPrompt(opts) {
+    if (window.AppUI && typeof window.AppUI.prompt === 'function') {
+      return await window.AppUI.prompt(opts);
+    }
+    return opts && opts.defaultValue !== undefined ? opts.defaultValue : null;
+  }
 
   let currentAdminData = null;
   let discoveredTunnelUrl = localStorage.getItem(STORAGE_CACHED_HUB_KEY) || '';
@@ -83,29 +104,122 @@
     }
   }
 
-  window.handleAdminUnlock = function (e) {
+  window.handleAdminUnlock = async function (e) {
     if (e) e.preventDefault();
     const input = document.getElementById('adminPinInput');
     const errEl = document.getElementById('adminPinError');
+    const submitBtn = document.querySelector('#adminPinForm button[type="submit"]');
     const pin = (input ? input.value : '').trim();
 
-    if (pin === ADMIN_PIN_DEFAULT || pin === '1234') {
-      sessionStorage.setItem(STORAGE_AUTH_KEY, 'true');
-      const modal = document.getElementById('adminAuthModal');
-      if (modal) modal.style.display = 'none';
-      if (errEl) errEl.style.display = 'none';
-      initAdminDashboard();
-    } else {
-      if (errEl) errEl.style.display = 'block';
-      if (input) {
-        input.value = '';
-        input.focus();
+    if (!pin) {
+      if (errEl) {
+        errEl.textContent = 'กรุณาระบุรหัสผ่านแอดมิน';
+        errEl.style.display = 'block';
+      }
+      if (input) input.focus();
+      return;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = '⏳ กำลังตรวจสอบ...';
+    }
+
+    try {
+      const res = await fetch(resolveApiUrl('/api/admin/verify'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin })
+      });
+      const data = await res.json().catch(() => ({}));
+      const isValid = res.ok && Boolean(data.valid || data.ok || data.success);
+
+      if (isValid) {
+        sessionStorage.setItem(STORAGE_AUTH_KEY, 'true');
+        const modal = document.getElementById('adminAuthModal');
+        if (modal) modal.style.display = 'none';
+        if (errEl) errEl.style.display = 'none';
+        initAdminDashboard();
+      } else {
+        if (errEl) {
+          errEl.textContent = data.error || (res.status === 429
+            ? 'ลองผิดหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่'
+            : 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+          errEl.style.display = 'block';
+        }
+        if (input) {
+          input.value = '';
+          input.focus();
+        }
+      }
+    } catch (_) {
+      if (errEl) {
+        errEl.textContent = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อตรวจสอบรหัสผ่านได้ กรุณาลองใหม่';
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'ปลดล็อค 🔓';
       }
     }
   };
 
-  window.lockAdminPortal = function () {
-    if (confirm('คุณต้องการออกจากระบบแอดมินและล็อคหน้านี้ใช่หรือไม่?')) {
+  window.changeAdminPin = async function () {
+    const curEl = document.getElementById('adminCurrentPinInput');
+    const newEl = document.getElementById('adminNewPinInput');
+    const cfmEl = document.getElementById('adminConfirmPinInput');
+    const btn = document.getElementById('btnChangeAdminPin');
+
+    const currentPin = (curEl ? curEl.value : '').trim();
+    const newPin = (newEl ? newEl.value : '').trim();
+    const confirmPin = (cfmEl ? cfmEl.value : '').trim();
+
+    if (!currentPin || !newPin) {
+      uiToast('กรุณากรอกรหัสผ่านเดิมและรหัสผ่านใหม่ให้ครบถ้วน', 'warning');
+      return;
+    }
+    if (newPin.length < 4) {
+      uiToast('รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร', 'warning');
+      return;
+    }
+    if (newPin !== confirmPin) {
+      uiToast('รหัสผ่านใหม่และการยืนยันไม่ตรงกัน', 'warning');
+      return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังบันทึก...'; }
+    try {
+      const res = await fetch(resolveApiUrl('/api/admin/pin'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPin, newPin })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && (data.success || data.ok)) {
+        uiToast('🔐 เปลี่ยนรหัสผ่านแอดมินเรียบร้อยแล้ว', 'success');
+        if (curEl) curEl.value = '';
+        if (newEl) newEl.value = '';
+        if (cfmEl) cfmEl.value = '';
+      } else {
+        uiToast('⚠️ ' + (data.error || `เปลี่ยนรหัสผ่านไม่สำเร็จ (HTTP ${res.status})`), 'error');
+      }
+    } catch (e) {
+      uiToast('⚠️ ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์: ' + e.message, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🔐 บันทึกรหัสผ่านใหม่'; }
+    }
+  };
+
+  window.lockAdminPortal = async function () {
+    const ok = await uiConfirm({
+      title: 'ล็อคหน้าแอดมิน',
+      message: 'คุณต้องการออกจากระบบแอดมินและล็อคหน้านี้ใช่หรือไม่?',
+      confirmText: 'ล็อคหน้านี้',
+      cancelText: 'ยกเลิก',
+      danger: true
+    });
+    if (ok) {
       sessionStorage.removeItem(STORAGE_AUTH_KEY);
       if (pollInterval) {
         clearInterval(pollInterval);
@@ -487,8 +601,16 @@
 
       if (btn) btn.disabled = true;
       if (currentlyActive) {
-        if (confirm('เครื่องนี้เปิดรับแจ้งเตือนอยู่แล้ว ต้องการปิดรับการแจ้งเตือนบนเครื่องนี้หรือไม่?')) {
+        const ok = await uiConfirm({
+          title: 'ปิดรับการแจ้งเตือน',
+          message: 'เครื่องนี้เปิดรับแจ้งเตือนอยู่แล้ว ต้องการปิดรับการแจ้งเตือนบนเครื่องนี้หรือไม่?',
+          confirmText: 'ปิดรับแจ้งเตือน',
+          cancelText: 'ยกเลิก',
+          danger: true
+        });
+        if (ok) {
           await model.unsubscribe();
+          uiToast('🔕 ปิดรับแจ้งเตือนบนเครื่องนี้แล้ว', 'info');
         }
       } else {
         const res = await model.subscribe({ appId: '*' });
@@ -500,10 +622,11 @@
           body: `${devName} พร้อมรับแจ้งเตือน`,
           priority: 'high'
         });
+        uiToast('🔔 เปิดรับแจ้งเตือนบนเครื่องนี้แล้ว', 'success');
       }
       await fetchStatus();
     } catch (err) {
-      alert('⚠️ ' + err.message);
+      uiToast('⚠️ ' + err.message, 'error');
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -541,10 +664,10 @@
         priority: 'high'
       });
       const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
-      alert(`✅ ส่งแจ้งเตือนและเสียงเตือนสำเร็จ! (ส่งเข้าอุปกรณ์ที่เปิดรับ ${sentCount} เครื่อง)`);
+      uiToast(`✅ ส่งแจ้งเตือนและเสียงเตือนสำเร็จ! (ส่งเข้า ${sentCount} เครื่อง)`, 'success');
       await fetchStatus();
     } catch (err) {
-      alert('⚠️ เกิดข้อผิดพลาดในการส่ง: ' + err.message);
+      uiToast('⚠️ เกิดข้อผิดพลาดในการส่ง: ' + err.message, 'error');
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '🚀 ทดสอบส่งแจ้งเตือน'; }
     }
@@ -569,12 +692,12 @@
         priority: 'high'
       });
       const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
-      alert(`✅ ส่งข้อความแจ้งเตือนสำเร็จ! (ส่งเข้าอุปกรณ์ที่เปิดรับ ${sentCount} เครื่อง)`);
+      uiToast(`✅ ส่งข้อความแจ้งเตือนสำเร็จ! (ส่งเข้า ${sentCount} เครื่อง)`, 'success');
       if (titleInput) titleInput.value = '';
       if (bodyInput) bodyInput.value = '';
       await fetchStatus();
     } catch (err) {
-      alert('⚠️ ส่งข้อความไม่สำเร็จ: ' + err.message);
+      uiToast('⚠️ ส่งข้อความไม่สำเร็จ: ' + err.message, 'error');
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '🚀 ส่งแจ้งเตือนเข้าอุปกรณ์ทันที'; }
     }
@@ -687,7 +810,12 @@
   }
 
   window.sendTestToDevice = async function (id, name) {
-    const ok = confirm(`ต้องการส่งข้อความและเสียงเตือนเจาะจงไปยัง "${name}" ใช่หรือไม่?`);
+    const ok = await uiConfirm({
+      title: 'ส่งแจ้งเตือนทดสอบ',
+      message: `ต้องการส่งข้อความและเสียงเตือนเจาะจงไปยัง "${name}" ใช่หรือไม่?`,
+      confirmText: 'ส่งเลย',
+      cancelText: 'ยกเลิก'
+    });
     if (!ok) return;
     try {
       const res = await getAdminNotifyModel().send({
@@ -698,10 +826,10 @@
         priority: 'high'
       });
       const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
-      alert(`✅ ส่งข้อความไปยัง "${name}" สำเร็จ! (ส่งเข้า ${sentCount} เครื่อง)`);
+      uiToast(`✅ ส่งข้อความไปยัง "${name}" สำเร็จ! (${sentCount} เครื่อง)`, 'success');
       await fetchStatus();
     } catch (err) {
-      alert('⚠️ ไม่สามารถส่งข้อความได้: ' + err.message);
+      uiToast('⚠️ ไม่สามารถส่งข้อความได้: ' + err.message, 'error');
     }
   };
 
@@ -710,18 +838,26 @@
       await getAdminNotifyModel().setDeviceEnabled(id, enabled);
       await fetchStatus();
     } catch (err) {
-      alert('⚠️ เกิดข้อผิดพลาด: ' + err.message);
+      uiToast('⚠️ เกิดข้อผิดพลาด: ' + err.message, 'error');
       await fetchStatus();
     }
   };
 
   window.deleteDevice = async function (id) {
-    if (!confirm('ยืนยันการลบอุปกรณ์นี้ออกจากระบบหรือไม่?\nเมื่อลบแล้ว อุปกรณ์นี้จะไม่ได้รับแจ้งเตือนอีกต่อไป')) return;
+    const ok = await uiConfirm({
+      title: 'ลบอุปกรณ์ออกจากระบบ',
+      message: 'ยืนยันการลบอุปกรณ์นี้ออกจากระบบหรือไม่?\nเมื่อลบแล้ว อุปกรณ์นี้จะไม่ได้รับแจ้งเตือนอีกต่อไป',
+      confirmText: 'ลบอุปกรณ์',
+      cancelText: 'ยกเลิก',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await getAdminNotifyModel().removeDevice(id);
+      uiToast('🗑️ ลบอุปกรณ์ออกจากระบบแล้ว', 'success');
       await fetchStatus();
     } catch (err) {
-      alert('⚠️ ไม่สามารถลบอุปกรณ์ได้: ' + err.message);
+      uiToast('⚠️ ไม่สามารถลบอุปกรณ์ได้: ' + err.message, 'error');
     }
   };
 
@@ -734,7 +870,7 @@
     const delaySeconds = Number(document.getElementById('bcastDelay')?.value) || 0;
 
     if (!title || !body) {
-      alert('กรุณาระบุทั้งหัวข้อและข้อความรายละเอียด');
+      uiToast('กรุณาระบุทั้งหัวข้อและข้อความรายละเอียด', 'warning');
       return;
     }
 
@@ -749,10 +885,10 @@
         delaySeconds
       });
       if (res.scheduled) {
-        alert(`✅ ${res.message}`);
+        uiToast(`✅ ${res.message}`, 'success');
       } else {
         const sentCount = res && res.delivery ? res.delivery.sentCount : 0;
-        alert(`✅ ส่งข้อความประกาศสำเร็จ! (ส่งเข้าอุปกรณ์ที่เปิดรับ ${sentCount} เครื่อง)`);
+        uiToast(`✅ ส่งข้อความประกาศสำเร็จ! (ส่งเข้า ${sentCount} เครื่อง)`, 'success');
       }
       const tInput = document.getElementById('bcastTitle');
       const bInput = document.getElementById('bcastBody');
@@ -760,7 +896,7 @@
       if (bInput) bInput.value = '';
       await fetchStatus();
     } catch (err) {
-      alert('⚠️ ส่งข้อความไม่สำเร็จ: ' + err.message);
+      uiToast('⚠️ ส่งข้อความไม่สำเร็จ: ' + err.message, 'error');
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '🚀 ยิงข้อความประกาศทันที'; }
     }
@@ -784,7 +920,7 @@
     } catch (e) {
       if (sw) sw.checked = !Boolean(state);
       console.warn('Set relay error:', e);
-      alert(`⚠️ ไม่สามารถสั่งงาน ${name} ได้: ${e.message}`);
+      uiToast(`⚠️ ไม่สามารถสั่งงาน ${name} ได้: ${e.message}`, 'error');
     }
   };
 
@@ -853,13 +989,13 @@
         });
       }
       if (res.ok) {
-        alert('🚀 ฉีดข้อมูลจำลอง PZEM-004T เข้าสู่ระบบสำเร็จ! ระบบจะอัปเดตตัวเลข กราฟ และประเมินแจ้งเตือนทันที');
+        uiToast('🚀 ฉีดข้อมูลจำลอง PZEM-004T เข้าสู่ระบบสำเร็จ!', 'success');
         fetchStatus();
       } else {
-        alert(`⚠️ ไม่สามารถส่งข้อมูลจำลองได้ (HTTP ${res.status})`);
+        uiToast(`⚠️ ไม่สามารถส่งข้อมูลจำลองได้ (HTTP ${res.status})`, 'error');
       }
     } catch (e) {
-      alert('⚠️ เกิดข้อผิดพลาดในการจำลอง: ' + e.message);
+      uiToast('⚠️ เกิดข้อผิดพลาดในการจำลอง: ' + e.message, 'error');
     }
   };
 
@@ -889,10 +1025,10 @@
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
-      alert('💾 บันทึกเกณฑ์ความปลอดภัยไฟฟ้าเรียบร้อยแล้ว!');
+      uiToast('💾 บันทึกเกณฑ์ความปลอดภัยไฟฟ้าเรียบร้อยแล้ว!', 'success');
       fetchStatus();
     } catch (e) {
-      alert('⚠️ บันทึกเกณฑ์ขึ้นเซิร์ฟเวอร์ไม่สำเร็จ (บันทึกไว้เฉพาะเครื่องนี้ชั่วคราว): ' + e.message);
+      uiToast('⚠️ บันทึกเกณฑ์ขึ้นเซิร์ฟเวอร์ไม่สำเร็จ (บันทึกไว้เฉพาะเครื่องนี้ชั่วคราว): ' + e.message, 'warning');
     }
   };
 
@@ -926,7 +1062,7 @@
     const match = raw.match(/(github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+)/);
     const clean = match ? match[1] : raw.replace(/^["'`\s]+|["'`\s]+$/g, '');
     if (!clean) {
-      alert('กรุณาวาง GitHub Token ก่อนสร้างลิงก์จับคู่ครับ');
+      uiToast('กรุณาวาง GitHub Token ก่อนสร้างลิงก์จับคู่ครับ', 'warning');
       return;
     }
     const encoded = btoa(clean).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -934,9 +1070,9 @@
     if (out) out.value = pairUrl;
     try {
       await navigator.clipboard.writeText(pairUrl);
-      alert('✅ สร้างและคัดลอกลิงก์จับคู่มือถือแล้ว!\nส่งเข้า LINE/AirDrop แล้วแตะเปิดบน iPhone ได้เลยครับ');
+      uiToast('✅ สร้างและคัดลอกลิงก์จับคู่มือถือแล้ว! ส่งเข้า LINE/AirDrop ได้เลย', 'success');
     } catch (_) {
-      alert('✅ สร้างลิงก์จับคู่แล้ว สามารถคัดลอกได้จากช่องด้านล่างครับ');
+      uiToast('✅ สร้างลิงก์จับคู่แล้ว สามารถคัดลอกได้จากช่องด้านล่างครับ', 'info');
     }
   };
 
@@ -956,17 +1092,17 @@
     const input = document.getElementById('adminFirebaseUrlInput');
     const val = (input ? input.value : '').trim();
     if (val && !val.startsWith('https://')) {
-      alert('URL ของ Firebase ต้องขึ้นต้นด้วย https://');
+      uiToast('URL ของ Firebase ต้องขึ้นต้นด้วย https://', 'warning');
       return;
     }
     if (val) {
       localStorage.setItem('iot_firebase_url', val);
       updateFirebaseStatusPill(val);
-      alert('💾 บันทึกการตั้งค่า Firebase Realtime Database แล้ว');
+      uiToast('💾 บันทึกการตั้งค่า Firebase Realtime Database แล้ว', 'success');
     } else {
       localStorage.removeItem('iot_firebase_url');
       updateFirebaseStatusPill('');
-      alert('ลบค่า Firebase URL แล้ว');
+      uiToast('ลบค่า Firebase URL แล้ว', 'info');
     }
   };
 
@@ -1040,7 +1176,7 @@
       const timeStr = new Date(item.time).toLocaleString('th-TH');
       return `
         <tr>
-          <td style="white-space: nowrap; font-size: 0.8rem; color: var(--admin-text-muted);">${timeStr}</td>
+          <td style="white-space: nowrap; font-size: 0.8rem; color: var(--admin-text-muted);">${escapeHtml(timeStr)}</td>
           <td>
             <span class="admin-status-pill ${item.isWarn ? 'offline' : 'online'}" style="font-size: 0.72rem;">
               ${escapeHtml(item.appIcon)} ${escapeHtml(item.appName)}
@@ -1058,7 +1194,13 @@
   };
 
   window.seedDemoHistory = async function (days) {
-    if (!confirm(`คุณต้องการสร้างข้อมูลจำลองประวัติย้อนหลัง ${days} วันใช่หรือไม่?`)) return;
+    const ok = await uiConfirm({
+      title: 'สร้างข้อมูลจำลอง',
+      message: `คุณต้องการสร้างข้อมูลจำลองประวัติย้อนหลัง ${days} วันใช่หรือไม่?`,
+      confirmText: `สร้างข้อมูล ${days} วัน`,
+      cancelText: 'ยกเลิก'
+    });
+    if (!ok) return;
     try {
       const res = await fetch(resolveApiUrl('/api/history/seed-demo'), {
         method: 'POST',
@@ -1066,18 +1208,25 @@
         body: JSON.stringify({ days })
       });
       if (res.ok) {
-        alert(`🌱 สร้างข้อมูลจำลองย้อนหลัง ${days} วันเรียบร้อยแล้ว!`);
+        uiToast(`🌱 สร้างข้อมูลจำลองย้อนหลัง ${days} วันเรียบร้อยแล้ว!`, 'success');
         fetchStatus();
       } else {
-        alert(`⚠️ ไม่สามารถสร้างข้อมูลจำลองได้ (HTTP ${res.status})`);
+        uiToast(`⚠️ ไม่สามารถสร้างข้อมูลจำลองได้ (HTTP ${res.status})`, 'error');
       }
     } catch (e) {
-      alert('⚠️ ผิดพลาด: ' + e.message);
+      uiToast('⚠️ ผิดพลาด: ' + e.message, 'error');
     }
   };
 
   window.clearAdminGraphHistory = async function () {
-    if (!confirm('คุณต้องการล้างข้อมูลกราฟวิเคราะห์พลังงานทั้งหมด (กำลังไฟฟ้า, แรงดัน, กระแส, พลังงานสะสม) บนหน้า Web App ใช่หรือไม่?\n\nการดำเนินการนี้จะรีเซ็ตกราฟทุกเครื่องเป็นค่าว่างทันที')) return;
+    const ok = await uiConfirm({
+      title: 'ล้างข้อมูลกราฟทั้งหมด',
+      message: 'คุณต้องการล้างข้อมูลกราฟวิเคราะห์พลังงานทั้งหมด (กำลังไฟฟ้า, แรงดัน, กระแส, พลังงานสะสม) บนหน้า Web App ใช่หรือไม่?\nการดำเนินการนี้จะรีเซ็ตกราฟทุกเครื่องเป็นค่าว่างทันที',
+      confirmText: 'ล้างข้อมูลกราฟ',
+      cancelText: 'ยกเลิก',
+      danger: true
+    });
+    if (!ok) return;
     const btn = document.getElementById('btnClearGraphHistory');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังล้างข้อมูลกราฟ...'; }
     try {
@@ -1090,20 +1239,26 @@
       );
       const okCount = results.filter(r => r.status === 'fulfilled' && r.value && r.value.ok).length;
       if (okCount > 0) {
-        alert('🗑️ ล้างข้อมูลกราฟวิเคราะห์พลังงานเรียบร้อยแล้ว! หน้ากราฟใน Web App จะรีเซ็ตอัตโนมัติทันที');
+        uiToast('🗑️ ล้างข้อมูลกราฟวิเคราะห์พลังงานเรียบร้อยแล้ว!', 'success');
         await fetchStatus();
       } else {
-        alert('⚠️ ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อล้างข้อมูลกราฟได้ กรุณาลองใหม่อีกครั้ง');
+        uiToast('⚠️ ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อล้างข้อมูลกราฟได้ กรุณาลองใหม่อีกครั้ง', 'error');
       }
     } catch (e) {
-      alert('⚠️ เกิดข้อผิดพลาดในการล้างข้อมูลกราฟ: ' + e.message);
+      uiToast('⚠️ เกิดข้อผิดพลาดในการล้างข้อมูลกราฟ: ' + e.message, 'error');
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '🗑️ ล้างข้อมูลกราฟทั้งหมด (Clear Graph History)'; }
     }
   };
 
   window.cleanAdminGraphSpikes = async function () {
-    if (!confirm('ต้องการตรวจสอบและลบเฉพาะจุดข้อมูลที่พุ่งผิดปกติ (EMI Spike) โดยเก็บข้อมูลกราฟที่ปกติไว้ใช่หรือไม่?')) return;
+    const ok = await uiConfirm({
+      title: 'ล้างค่าพุ่งผิดปกติ (EMI Spike)',
+      message: 'ต้องการตรวจสอบและลบเฉพาะจุดข้อมูลที่พุ่งผิดปกติ (EMI Spike) โดยเก็บข้อมูลกราฟที่ปกติไว้ใช่หรือไม่?',
+      confirmText: 'สแกนและล้างค่า',
+      cancelText: 'ยกเลิก'
+    });
+    if (!ok) return;
     const btn = document.getElementById('btnCleanGraphSpikes');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังสแกนและล้างค่าผิดปกติ...'; }
     try {
@@ -1122,40 +1277,53 @@
         const primary = valid[0];
         const removed = Number(primary.removedCount ?? primary.removed) || 0;
         const remaining = primary.after ?? primary.remaining ?? 0;
-        alert(`🧹 ตรวจสอบและล้างค่าพุ่งผิดปกติเรียบร้อย!\nลบจุดผิดปกติออก ${removed} จุด (คงเหลือข้อมูลปกติ ${remaining} จุด)`);
+        uiToast(`🧹 ล้างค่าพุ่งผิดปกติออก ${removed} จุด (คงเหลือ ${remaining} จุด)`, 'success');
         await fetchStatus();
       } else {
-        alert('⚠️ ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อล้างค่าผิดปกติได้ กรุณาลองใหม่อีกครั้ง');
+        uiToast('⚠️ ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อล้างค่าผิดปกติได้ กรุณาลองใหม่อีกครั้ง', 'error');
       }
     } catch (e) {
-      alert('⚠️ เกิดข้อผิดพลาด: ' + e.message);
+      uiToast('⚠️ เกิดข้อผิดพลาด: ' + e.message, 'error');
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '🧹 ล้างเฉพาะค่าพุ่งผิดปกติ (Clean EMI Spikes)'; }
     }
   };
 
   window.clearServerNotifications = async function () {
-    if (!confirm('คุณต้องการล้างประวัติการแจ้งเตือนทั้งหมดใช่หรือไม่?')) return;
+    const ok = await uiConfirm({
+      title: 'ล้างประวัติการแจ้งเตือน',
+      message: 'คุณต้องการล้างประวัติการแจ้งเตือนทั้งหมดใช่หรือไม่?',
+      confirmText: 'ล้างประวัติ',
+      cancelText: 'ยกเลิก',
+      danger: true
+    });
+    if (!ok) return;
     try {
       getAdminNotifyModel().saveSharedMessages([]);
       const res = await fetch(resolveApiUrl('/api/messages?appId=*'), { method: 'DELETE' });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
-      alert('🗑️ ล้างประวัติแจ้งเตือนสำเร็จ');
+      uiToast('🗑️ ล้างประวัติแจ้งเตือนสำเร็จ', 'success');
       fetchStatus();
     } catch (e) {
-      alert('⚠️ ล้างประวัติบนเซิร์ฟเวอร์ไม่สำเร็จ: ' + e.message);
+      uiToast('⚠️ ล้างประวัติบนเซิร์ฟเวอร์ไม่สำเร็จ: ' + e.message, 'error');
     }
   };
 
-  window.copyToClipboard = function (text) {
+  window.copyToClipboard = async function (text) {
     if (!text) return;
-    navigator.clipboard.writeText(text).then(() => {
-      alert('📋 คัดลอกลงคลิปบอร์ดแล้ว: ' + text);
-    }).catch(() => {
-      prompt('คัดลอกข้อความด้านล่าง:', text);
-    });
+    try {
+      await navigator.clipboard.writeText(text);
+      uiToast('📋 คัดลอกลงคลิปบอร์ดแล้ว', 'success');
+    } catch (_) {
+      await uiPrompt({
+        title: 'คัดลอกข้อความ',
+        message: 'คัดลอกข้อความด้านล่างนี้:',
+        defaultValue: text,
+        confirmText: 'ปิด'
+      });
+    }
   };
 
   window.refreshAdminData = function () {

@@ -1,13 +1,266 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 const notifyEngine = require('./src/NotifyEngine');
-const { readDb, writeDb, DEFAULT_TARGETS, DEFAULT_RELAY_NAMES } = require('./src/storage');
+const { readDb, writeDb, flushDbNow, DEFAULT_TARGETS, DEFAULT_RELAY_NAMES } = require('./src/storage');
 
+const APP_VERSION = '8.0.0';
 const PORT = process.env.PORT || 3000;
 const CLOUD_RENDER_URL = 'https://webapp-iot-ar.onrender.com';
 let activeTunnelUrl = process.env.PUBLIC_URL || null;
+
+const DEFAULT_BILLING = {
+  mode: 'flat',
+  tariffRate: 4.20,
+  ftRate: 0.3972,
+  billingDay: 1,
+  baselineKwh: 0,
+  baselineSetAt: 0
+};
+const DEFAULT_SAFETY = {
+  autoCutoffEnabled: false,
+  autoCutoffDelaySec: 30
+};
+const DEFAULT_QUIET_HOURS = {
+  enabled: false,
+  start: '23:00',
+  end: '07:00',
+  allowCritical: true
+};
+
+function ensureAppConfig(db) {
+  if (!db) return db;
+  if (!Array.isArray(db.schedules)) db.schedules = [];
+  if (!db.timers || typeof db.timers !== 'object' || Array.isArray(db.timers)) db.timers = {};
+  db.billing = { ...DEFAULT_BILLING, ...(db.billing || {}) };
+  if (db.targets && Number.isFinite(Number(db.targets.tariffRate)) && db.billing.tariffRate === DEFAULT_BILLING.tariffRate) {
+    db.billing.tariffRate = Number(db.targets.tariffRate);
+  }
+  db.safety = { ...DEFAULT_SAFETY, ...(db.safety || {}) };
+  db.quietHours = { ...DEFAULT_QUIET_HOURS, ...(db.quietHours || {}) };
+  return db;
+}
+
+// Soft per-IP sliding-window rate limiter (60 req / 60s on sensitive write routes)
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX_REQ = 60;
+const RATE_LIMITED_PATHS = new Set([
+  '/api/control',
+  '/api/notify',
+  '/api/history/clear',
+  '/api/admin/verify',
+  '/api/admin/pin'
+]);
+const rateLimitBuckets = new Map();
+
+function checkRateLimit(req, pathname) {
+  if (req.method === 'GET' || req.method === 'OPTIONS') return true;
+  if (!RATE_LIMITED_PATHS.has(pathname)) return true;
+  const rawIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const key = `${rawIp}:${pathname}`;
+  const now = Date.now();
+  const cutoff = now - RATE_LIMIT_WINDOW_MS;
+  let timestamps = rateLimitBuckets.get(key) || [];
+  timestamps = timestamps.filter(ts => ts > cutoff);
+  if (timestamps.length >= RATE_LIMIT_MAX_REQ) {
+    rateLimitBuckets.set(key, timestamps);
+    return false;
+  }
+  timestamps.push(now);
+  rateLimitBuckets.set(key, timestamps);
+  if (rateLimitBuckets.size > 500) {
+    for (const [k, arr] of rateLimitBuckets.entries()) {
+      const fresh = arr.filter(ts => ts > cutoff);
+      if (fresh.length === 0) rateLimitBuckets.delete(k);
+      else rateLimitBuckets.set(k, fresh);
+    }
+  }
+  return true;
+}
+
+// Pure Asia/Bangkok (UTC+7) time helpers for 24/7 Schedule Engine & Quiet Hours
+function getBangkokParts(ms = Date.now()) {
+  const shifted = new Date(Number(ms) + 7 * 3600 * 1000);
+  const year = shifted.getUTCFullYear();
+  const month = shifted.getUTCMonth() + 1;
+  const day = shifted.getUTCDate();
+  const dayOfWeek = shifted.getUTCDay(); // 0=Sun..6=Sat
+  const hour = shifted.getUTCHours();
+  const minute = shifted.getUTCMinutes();
+  const pad2 = n => String(n).padStart(2, '0');
+  const hhmm = `${pad2(hour)}:${pad2(minute)}`;
+  const dateKey = `${year}-${pad2(month)}-${pad2(day)}`;
+  return {
+    year,
+    month,
+    day,
+    dayOfWeek,
+    hour,
+    minute,
+    hhmm,
+    dateKey,
+    minuteKey: `${dateKey} ${hhmm}`
+  };
+}
+
+function parseHhmmToMinutes(str) {
+  if (typeof str !== 'string') return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(str.trim());
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+function normalizeHhmm(str) {
+  const mins = parseHhmmToMinutes(str);
+  if (mins === null) return null;
+  const hh = Math.floor(mins / 60);
+  const mm = mins % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function evaluateSchedulesAt(schedules, nowMs = Date.now()) {
+  if (!Array.isArray(schedules) || schedules.length === 0) return [];
+  const bkk = getBangkokParts(nowMs);
+  const actions = [];
+  const validRelays = new Set(['relay1', 'relay2', 'relay3', 'relay4']);
+
+  for (const s of schedules) {
+    if (!s || s.active === false) continue;
+    if (!validRelays.has(s.relay)) continue;
+    const startNorm = normalizeHhmm(s.startTime);
+    const endNorm = normalizeHhmm(s.endTime);
+    if (!startNorm || !endNorm || startNorm === endNorm) continue;
+
+    const days = Array.isArray(s.days) && s.days.length > 0
+      ? s.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6)
+      : [0, 1, 2, 3, 4, 5, 6];
+    const isOvernight = parseHhmmToMinutes(startNorm) > parseHhmmToMinutes(endNorm);
+
+    if (bkk.hhmm === startNorm && days.includes(bkk.dayOfWeek) && s.lastOnKey !== bkk.minuteKey) {
+      actions.push({
+        schedule: s,
+        scheduleId: s.id,
+        relay: s.relay,
+        targetState: true,
+        reason: 'start',
+        key: bkk.minuteKey
+      });
+    }
+
+    const endDayToCheck = isOvernight ? ((bkk.dayOfWeek + 6) % 7) : bkk.dayOfWeek;
+    if (bkk.hhmm === endNorm && days.includes(endDayToCheck) && s.lastOffKey !== bkk.minuteKey) {
+      actions.push({
+        schedule: s,
+        scheduleId: s.id,
+        relay: s.relay,
+        targetState: false,
+        reason: 'end',
+        key: bkk.minuteKey
+      });
+    }
+  }
+
+  return actions;
+}
+
+function isInQuietHours(quietHours, nowMs = Date.now()) {
+  if (!quietHours || !quietHours.enabled) return false;
+  const startMin = parseHhmmToMinutes(quietHours.start);
+  const endMin = parseHhmmToMinutes(quietHours.end);
+  if (startMin === null || endMin === null || startMin === endMin) return false;
+  const bkk = getBangkokParts(nowMs);
+  const curMin = bkk.hour * 60 + bkk.minute;
+  if (startMin < endMin) {
+    return curMin >= startMin && curMin < endMin;
+  }
+  return curMin >= startMin || curMin < endMin;
+}
+
+function calculatePeaBill(totalKwh, billing = DEFAULT_BILLING) {
+  const cfg = { ...DEFAULT_BILLING, ...(billing || {}) };
+  const rawUnits = Number(totalKwh || 0) - Number(cfg.baselineKwh || 0);
+  const units = Number.isFinite(rawUnits) ? Math.max(0, rawUnits) : 0;
+
+  if (cfg.mode !== 'pea') {
+    const rate = Number.isFinite(Number(cfg.tariffRate)) ? Number(cfg.tariffRate) : DEFAULT_BILLING.tariffRate;
+    const totalCost = Number((units * rate).toFixed(2));
+    return {
+      mode: 'flat',
+      units: Number(units.toFixed(3)),
+      baseCost: totalCost,
+      ftCost: 0,
+      serviceFee: 0,
+      vat: 0,
+      totalCost
+    };
+  }
+
+  // PEA/MEA Residential Type 1.1.2 (>150 units progressive tariff)
+  let baseCost = 0;
+  let rem = units;
+  const t1 = Math.min(rem, 150);
+  baseCost += t1 * 3.2484;
+  rem = Math.max(0, rem - 150);
+  const t2 = Math.min(rem, 250);
+  baseCost += t2 * 4.2218;
+  rem = Math.max(0, rem - 250);
+  if (rem > 0) baseCost += rem * 4.4217;
+
+  const serviceFee = units > 0 ? 24.62 : 0;
+  const ftRate = Number.isFinite(Number(cfg.ftRate)) ? Number(cfg.ftRate) : DEFAULT_BILLING.ftRate;
+  const ftCost = units * ftRate;
+  const subtotal = baseCost + serviceFee + ftCost;
+  const vat = subtotal * 0.07;
+  const totalCost = subtotal + vat;
+
+  return {
+    mode: 'pea',
+    units: Number(units.toFixed(3)),
+    baseCost: Number(baseCost.toFixed(2)),
+    ftCost: Number(ftCost.toFixed(2)),
+    serviceFee: Number(serviceFee.toFixed(2)),
+    vat: Number(vat.toFixed(2)),
+    totalCost: Number(totalCost.toFixed(2))
+  };
+}
+
+function timingSafeStrEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) {
+    // Compare equal-length dummy buffer to keep timing constant
+    crypto.timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashPin(pin, salt = crypto.randomBytes(16).toString('hex')) {
+  const derived = crypto.scryptSync(String(pin), salt, 32).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyAdminPin(inputPin, db) {
+  const candidate = String(inputPin || '');
+  if (!candidate) return false;
+  if (process.env.ADMIN_PIN) {
+    return timingSafeStrEqual(candidate, process.env.ADMIN_PIN);
+  }
+  if (db && typeof db.adminPinHash === 'string' && db.adminPinHash.startsWith('scrypt:')) {
+    const parts = db.adminPinHash.split(':');
+    if (parts.length === 3) {
+      const expectedHex = parts[2];
+      const actualHex = crypto.scryptSync(candidate, parts[1], 32).toString('hex');
+      return timingSafeStrEqual(actualHex, expectedHex);
+    }
+  }
+  return timingSafeStrEqual(candidate, 'admin1234') || timingSafeStrEqual(candidate, '1234');
+}
 
 // Load local secrets (.env.local.json) or environment variables
 function loadBridgeConfig() {
@@ -63,8 +316,9 @@ let pendingWriteReason = 'SmartPowerWebApp';
 let lastS3FileBackfill = 0;
 let s3SyncInFlight = false;
 
-// GitHub Persistent 30-Day History Store (data/history.json)
+// GitHub Persistent 30-Day History Store (data/history.json) & App Config (data/app-config.json)
 const GITHUB_HISTORY_PATH = 'data/history.json';
+const GITHUB_CONFIG_PATH = 'data/app-config.json';
 const MIN_VALID_EPOCH_MS = 1704067200000; // 2024-01-01T00:00:00Z
 let historyFileSha = null;
 let historyDirty = false;
@@ -72,6 +326,13 @@ let historyHydratedFromGithub = false;
 let historyFlushInFlight = false;
 let historyFlushTimer = null;
 let historyPendingOverwrite = false;
+
+let configFileSha = null;
+let configDirty = false;
+let configHydratedFromGithub = false;
+let configFlushInFlight = false;
+let configFlushTimer = null;
+let autoSafetyOverloadSince = 0;
 
 async function fetchWithTimeout(resource, options = {}, timeoutMs = 8000) {
   const controller = new AbortController();
@@ -103,6 +364,7 @@ const CONN_ALERT_COOLDOWN_MS = 600000;     // 10 minutes cooldown between duplic
 const RECOVERY_MIN_SUSTAINED_MS = 45000;   // >= 45s sustained online (or >= 2 fresh heartbeats) before Online push
 
 function buildCompactStateSnapshot(db) {
+  ensureAppConfig(db);
   const now = Date.now();
   const isOnline = Boolean(db.device && db.device.lastSeen && (now - db.device.lastSeen < ONLINE_TIMEOUT_MS));
   const secondsAgo = db.device && db.device.lastSeen ? Math.max(0, Math.round((now - db.device.lastSeen) / 1000)) : null;
@@ -118,6 +380,7 @@ function buildCompactStateSnapshot(db) {
         pzem_valid: false
       };
   return {
+    appVersion: APP_VERSION,
     online: isOnline,
     lastSeen: db.device ? db.device.lastSeen : null,
     secondsAgo,
@@ -127,6 +390,11 @@ function buildCompactStateSnapshot(db) {
     controlMode: liveControlMode,
     relayNames: db.relayNames || DEFAULT_RELAY_NAMES,
     targets: { ...DEFAULT_TARGETS, ...(db.targets || {}) },
+    schedules: db.schedules,
+    timers: db.timers,
+    billing: db.billing,
+    safety: db.safety,
+    quietHours: db.quietHours,
     s3Server: liveS3Status,
     display: liveDisplayStatus,
     serverTs: now
@@ -138,16 +406,20 @@ function broadcastStateUpdate(db) {
   broadcastSSE('state_updated', buildCompactStateSnapshot(db));
 }
 
-// SSE keep-alive heartbeat every 25s so mobile Safari / Cloudflare never drops the stream
-setInterval(() => {
-  for (const res of sseClients) {
-    try {
-      res.write(`: ping\n\n`);
-    } catch (_) {
-      sseClients.delete(res);
+// SSE keep-alive heartbeat every 25s (started inside startServer so tests exit cleanly)
+let sseHeartbeatTimer = null;
+function startSseHeartbeat() {
+  if (sseHeartbeatTimer) return;
+  sseHeartbeatTimer = setInterval(() => {
+    for (const res of sseClients) {
+      try {
+        res.write(`: ping\n\n`);
+      } catch (_) {
+        sseClients.delete(res);
+      }
     }
-  }
-}, 25000);
+  }, 25000);
+}
 
 // Server-side Anti-Spam Cooldown Tracker (5 minutes cooldown per electrical metric)
 const serverAlertCooldowns = {
@@ -543,14 +815,163 @@ function scheduleHistoryFlush(delayMs = 25000, isOverwrite = false) {
   }, delayMs);
 }
 
+async function fetchGithubAppConfigFile() {
+  const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${GITHUB_CONFIG_PATH}?ref=${BRIDGE_CFG.githubBranch}`;
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'SmartPowerIoT-Server'
+  };
+  if (BRIDGE_CFG.githubToken) {
+    headers['Authorization'] = `Bearer ${BRIDGE_CFG.githubToken}`;
+  }
+  try {
+    const res = await fetchWithTimeout(apiUrl, { headers, cache: 'no-store' }, 10000);
+    if (res.status === 404) return { exists: false, sha: null, config: null };
+    if (res.ok) {
+      const meta = await res.json();
+      if (meta && meta.content) {
+        const parsed = JSON.parse(Buffer.from(meta.content, 'base64').toString('utf8'));
+        return { exists: true, sha: meta.sha || null, config: parsed };
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function hydrateAppConfigFromGithub() {
+  try {
+    const fetched = await fetchGithubAppConfigFile();
+    if (!fetched) return;
+    if (fetched.sha) configFileSha = fetched.sha;
+    const db = ensureAppConfig(readDb());
+    if (fetched.exists && fetched.config && typeof fetched.config === 'object') {
+      const c = fetched.config;
+      if (Array.isArray(c.schedules)) db.schedules = c.schedules;
+      if (c.timers && typeof c.timers === 'object' && !Array.isArray(c.timers)) db.timers = c.timers;
+      if (c.billing && typeof c.billing === 'object') db.billing = { ...DEFAULT_BILLING, ...c.billing };
+      if (c.safety && typeof c.safety === 'object') db.safety = { ...DEFAULT_SAFETY, ...c.safety };
+      if (c.quietHours && typeof c.quietHours === 'object') db.quietHours = { ...DEFAULT_QUIET_HOURS, ...c.quietHours };
+      if (c.relayNames && typeof c.relayNames === 'object') db.relayNames = { ...DEFAULT_RELAY_NAMES, ...c.relayNames };
+      if (c.targets && typeof c.targets === 'object') db.targets = { ...DEFAULT_TARGETS, ...c.targets };
+      writeDb(db);
+      configHydratedFromGithub = true;
+      broadcastStateUpdate(db);
+      console.log(`[Config GitHub] ✅ Hydrated app config (${db.schedules.length} schedules) from ${GITHUB_CONFIG_PATH}`);
+    } else if (!fetched.exists) {
+      configHydratedFromGithub = true;
+    }
+  } catch (err) {
+    console.warn('[Config GitHub] Hydrate error:', err.message);
+  }
+}
+
+async function persistAppConfigToGithub(force = false) {
+  if (!BRIDGE_CFG.githubToken) return false;
+  if (!force && !configDirty) return false;
+  if (configFlushInFlight) {
+    scheduleConfigFlush(4000);
+    return false;
+  }
+
+  configFlushInFlight = true;
+  try {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const db = ensureAppConfig(readDb());
+        if (!configFileSha || attempt > 1) {
+          const remote = await fetchGithubAppConfigFile();
+          if (remote && remote.exists) configFileSha = remote.sha;
+        }
+        const nowIso = new Date().toISOString();
+        const payloadObj = {
+          version: APP_VERSION,
+          updatedAt: nowIso,
+          updatedBy: (process.env.RENDER || process.env.RENDER_EXTERNAL_URL) ? 'render-server' : 'local-server',
+          relayNames: db.relayNames || DEFAULT_RELAY_NAMES,
+          targets: { ...DEFAULT_TARGETS, ...(db.targets || {}) },
+          schedules: db.schedules,
+          timers: db.timers,
+          billing: db.billing,
+          safety: db.safety,
+          quietHours: db.quietHours
+        };
+        const encoded = Buffer.from(JSON.stringify(payloadObj, null, 2), 'utf8').toString('base64');
+        const apiUrl = `https://api.github.com/repos/${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo}/contents/${GITHUB_CONFIG_PATH}`;
+        const bodyObj = {
+          message: `SmartPower: Sync app config (${db.schedules.length} schedules) [skip ci] [silent] [no-notify]`,
+          content: encoded,
+          branch: BRIDGE_CFG.githubBranch,
+          committer: {
+            name: 'github-actions[bot]',
+            email: '41898282+github-actions[bot]@users.noreply.github.com'
+          }
+        };
+        if (configFileSha) bodyObj.sha = configFileSha;
+
+        const putRes = await fetchWithTimeout(apiUrl, {
+          method: 'PUT',
+          headers: {
+            'Accept': 'application/vnd.github+json',
+            'Authorization': `Bearer ${BRIDGE_CFG.githubToken}`,
+            'Content-Type': 'application/json',
+            'User-Agent': 'SmartPowerIoT-Server'
+          },
+          body: JSON.stringify(bodyObj)
+        }, 10000);
+
+        if (putRes.ok) {
+          const result = await putRes.json();
+          if (result && result.content && result.content.sha) configFileSha = result.content.sha;
+          configDirty = false;
+          configHydratedFromGithub = true;
+          console.log(`[Config GitHub] ✅ Persisted app config to ${GITHUB_CONFIG_PATH}`);
+          return true;
+        } else if ((putRes.status === 409 || putRes.status === 422) && attempt === 1) {
+          configFileSha = null;
+          continue;
+        } else {
+          const errTxt = await putRes.text();
+          console.warn(`[Config GitHub] ⚠️ Persist failed (${putRes.status}):`, errTxt.slice(0, 140));
+          return false;
+        }
+      } catch (err) {
+        console.warn('[Config GitHub] Persist error:', err.message);
+        return false;
+      }
+    }
+    return false;
+  } finally {
+    configFlushInFlight = false;
+  }
+}
+
+function scheduleConfigFlush(delayMs = 8000) {
+  configDirty = true;
+  if (!BRIDGE_CFG.githubToken || process.env.NODE_ENV === 'test') return;
+  if (delayMs <= 0) {
+    if (configFlushTimer) { clearTimeout(configFlushTimer); configFlushTimer = null; }
+    persistAppConfigToGithub(true).catch(() => {});
+    return;
+  }
+  if (configFlushTimer) clearTimeout(configFlushTimer);
+  configFlushTimer = setTimeout(() => {
+    configFlushTimer = null;
+    persistAppConfigToGithub(false).catch(() => {});
+  }, delayMs);
+}
+
 function startHistoryPersistenceScheduler() {
   setTimeout(() => {
     hydrateHistoryFromGithub().catch(() => {});
+    hydrateAppConfigFromGithub().catch(() => {});
   }, 500);
 
   setInterval(() => {
     if (historyDirty) {
       persistHistoryToGithub(false, historyPendingOverwrite).catch(() => {});
+    }
+    if (configDirty) {
+      persistAppConfigToGithub(false).catch(() => {});
     }
   }, 12 * 60 * 1000);
 }
@@ -569,6 +990,15 @@ const MIME_TYPES = {
 
 async function triggerSensorAlert(title, body, meta = {}, priority = 'high') {
   try {
+    const db = ensureAppConfig(readDb());
+    const inQuiet = isInQuietHours(db.quietHours, Date.now());
+    const isCritical = Boolean(
+      meta && (meta.critical === true || meta.metric === 'outage' || meta.metric === 'power' || meta.metric === 'safety_cutoff')
+    );
+    if (inQuiet && (!isCritical || db.quietHours.allowCritical === false)) {
+      console.log(`[QuietHours] Suppressed non-critical sensor alert: ${title}`);
+      return;
+    }
     const result = await notifyEngine.sendNotification({
       appId: 'my-webapp',
       appName: 'Smart Power',
@@ -920,6 +1350,12 @@ function sendJson(res, statusCode, data) {
 }
 
 const server = http.createServer(async (req, res) => {
+  // HTTP Security Headers on every response
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
@@ -932,6 +1368,11 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
+
+  if (!checkRateLimit(req, pathname)) {
+    sendJson(res, 429, { success: false, error: 'Too many requests, please retry shortly' });
+    return;
+  }
 
   // 1. Real-time SSE stream (/api/stream) — pushes instant state_updated + notifications!
   if (req.method === 'GET' && pathname === '/api/stream') {
@@ -1269,15 +1710,21 @@ const server = http.createServer(async (req, res) => {
 
   // 9. Health Check
   if (req.method === 'GET' && pathname === '/api/health') {
-    const db = readDb();
+    const db = ensureAppConfig(readDb());
+    const activeSchedules = (db.schedules || []).filter(s => s && s.active !== false).length;
+    const activeTimers = Object.keys(db.timers || {}).length;
     sendJson(res, 200, {
       status: 'alive',
+      version: APP_VERSION,
       app: 'Smart Power IoT (PZEM-004T Fast SSE)',
       githubTwoWay: Boolean(BRIDGE_CFG.githubToken),
       s3Online: liveS3Status.online,
       sseClients: sseClients.size,
       historyPoints: Array.isArray(db.history) ? db.history.length : 0,
       historyHydrated: historyHydratedFromGithub,
+      activeSchedules,
+      activeTimers,
+      nodeVersion: process.version,
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString()
     });
@@ -1396,6 +1843,7 @@ const server = http.createServer(async (req, res) => {
 
       if (payload.relayNames && typeof payload.relayNames === 'object') {
         db.relayNames = { ...(db.relayNames || DEFAULT_RELAY_NAMES), ...payload.relayNames };
+        scheduleConfigFlush(8000);
       }
 
       writeDb(db);
@@ -1445,8 +1893,342 @@ const server = http.createServer(async (req, res) => {
         tariffRate: numOrPrev(payload.tariffRate, prev.tariffRate)
       };
       writeDb(db);
+      scheduleConfigFlush(8000);
       broadcastStateUpdate(db);
       sendJson(res, 200, { success: true, targets: db.targets });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  // -------------------------------------------------------------
+  // v8.0 Production Endpoints: Schedules, Timers, Billing, Safety, Quiet Hours, Backup & Admin PIN
+  // -------------------------------------------------------------
+  if (req.method === 'GET' && pathname === '/api/schedules') {
+    const db = ensureAppConfig(readDb());
+    sendJson(res, 200, { success: true, schedules: db.schedules });
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/schedules') {
+    try {
+      const payload = await parseRequestBody(req);
+      const validRelays = ['relay1', 'relay2', 'relay3', 'relay4'];
+      if (!validRelays.includes(payload.relay)) {
+        sendJson(res, 400, { success: false, error: 'กรุณาระบุช่องรีเลย์ที่ถูกต้อง (relay1–relay4)' });
+        return;
+      }
+      const startTime = normalizeHhmm(payload.startTime);
+      const endTime = normalizeHhmm(payload.endTime);
+      if (!startTime || !endTime || startTime === endTime) {
+        sendJson(res, 400, { success: false, error: 'กรุณาระบุเวลาเปิดและเวลาปิดในรูปแบบ HH:MM ที่ต่างกัน' });
+        return;
+      }
+      const days = Array.isArray(payload.days) && payload.days.length > 0
+        ? [...new Set(payload.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort()
+        : [0, 1, 2, 3, 4, 5, 6];
+      const db = ensureAppConfig(readDb());
+      const item = {
+        id: crypto.randomUUID(),
+        relay: payload.relay,
+        startTime,
+        endTime,
+        days: days.length > 0 ? days : [0, 1, 2, 3, 4, 5, 6],
+        active: payload.active !== false,
+        label: String(payload.label || '').trim().slice(0, 60),
+        createdAt: new Date().toISOString()
+      };
+      db.schedules.push(item);
+      writeDb(db);
+      scheduleConfigFlush(8000);
+      broadcastStateUpdate(db);
+      sendJson(res, 200, { success: true, schedule: item, schedules: db.schedules });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  if (pathname.startsWith('/api/schedules/') && (req.method === 'PATCH' || req.method === 'DELETE')) {
+    let id;
+    try {
+      id = decodeURIComponent(pathname.replace('/api/schedules/', ''));
+    } catch (_) {
+      sendJson(res, 400, { success: false, error: 'Invalid URI encoding' });
+      return;
+    }
+    try {
+      const db = ensureAppConfig(readDb());
+      const idx = db.schedules.findIndex(s => s && s.id === id);
+      if (idx === -1) {
+        sendJson(res, 404, { success: false, error: 'ไม่พบตารางเวลาที่ระบุ' });
+        return;
+      }
+      if (req.method === 'DELETE') {
+        db.schedules.splice(idx, 1);
+        writeDb(db);
+        scheduleConfigFlush(8000);
+        broadcastStateUpdate(db);
+        sendJson(res, 200, { success: true, removed: true, schedules: db.schedules });
+        return;
+      }
+      const payload = await parseRequestBody(req);
+      const cur = db.schedules[idx];
+      const validRelays = ['relay1', 'relay2', 'relay3', 'relay4'];
+      if (payload.relay !== undefined && validRelays.includes(payload.relay)) cur.relay = payload.relay;
+      if (payload.startTime !== undefined) {
+        const norm = normalizeHhmm(payload.startTime);
+        if (!norm) { sendJson(res, 400, { success: false, error: 'รูปแบบ startTime ไม่ถูกต้อง' }); return; }
+        cur.startTime = norm;
+      }
+      if (payload.endTime !== undefined) {
+        const norm = normalizeHhmm(payload.endTime);
+        if (!norm) { sendJson(res, 400, { success: false, error: 'รูปแบบ endTime ไม่ถูกต้อง' }); return; }
+        cur.endTime = norm;
+      }
+      if (cur.startTime === cur.endTime) {
+        sendJson(res, 400, { success: false, error: 'เวลาเปิดและเวลาปิดต้องไม่เท่ากัน' });
+        return;
+      }
+      if (Array.isArray(payload.days)) {
+        const cleanDays = [...new Set(payload.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+        if (cleanDays.length > 0) cur.days = cleanDays;
+      }
+      if (typeof payload.active === 'boolean') cur.active = payload.active;
+      if (typeof payload.label === 'string') cur.label = payload.label.trim().slice(0, 60);
+      cur.updatedAt = new Date().toISOString();
+      writeDb(db);
+      scheduleConfigFlush(8000);
+      broadcastStateUpdate(db);
+      sendJson(res, 200, { success: true, schedule: cur, schedules: db.schedules });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/timers') {
+    try {
+      const payload = await parseRequestBody(req);
+      const validRelays = ['relay1', 'relay2', 'relay3', 'relay4'];
+      if (!validRelays.includes(payload.relay)) {
+        sendJson(res, 400, { success: false, error: 'กรุณาระบุช่องรีเลย์ที่ถูกต้อง (relay1–relay4)' });
+        return;
+      }
+      const db = ensureAppConfig(readDb());
+      if (payload.cancel === true) {
+        delete db.timers[payload.relay];
+        writeDb(db);
+        scheduleConfigFlush(8000);
+        broadcastStateUpdate(db);
+        sendJson(res, 200, { success: true, cancelled: true, timers: db.timers });
+        return;
+      }
+      const durationSec = Math.floor(Number(payload.durationSec));
+      if (!Number.isFinite(durationSec) || durationSec < 10 || durationSec > 86400) {
+        sendJson(res, 400, { success: false, error: 'ระยะเวลานับถอยหลังต้องอยู่ระหว่าง 10 วินาที ถึง 24 ชั่วโมง' });
+        return;
+      }
+      const targetState = payload.targetState !== undefined ? Boolean(payload.targetState) : Boolean(payload.action);
+      const now = Date.now();
+      const timerObj = {
+        relay: payload.relay,
+        targetState,
+        executeAt: now + durationSec * 1000,
+        durationSec,
+        createdAt: now
+      };
+      db.timers[payload.relay] = timerObj;
+      writeDb(db);
+      scheduleConfigFlush(8000);
+      broadcastStateUpdate(db);
+      sendJson(res, 200, { success: true, timer: timerObj, timers: db.timers });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/billing') {
+    try {
+      const payload = await parseRequestBody(req);
+      const db = ensureAppConfig(readDb());
+      const cur = db.billing;
+      if (payload.mode === 'flat' || payload.mode === 'pea') cur.mode = payload.mode;
+      if (payload.tariffRate !== undefined && Number.isFinite(Number(payload.tariffRate)) && Number(payload.tariffRate) >= 0) {
+        cur.tariffRate = Number(payload.tariffRate);
+        db.targets = { ...DEFAULT_TARGETS, ...(db.targets || {}), tariffRate: cur.tariffRate };
+      }
+      if (payload.ftRate !== undefined && Number.isFinite(Number(payload.ftRate))) {
+        cur.ftRate = Number(payload.ftRate);
+      }
+      if (payload.billingDay !== undefined && Number.isFinite(Number(payload.billingDay))) {
+        cur.billingDay = Math.min(28, Math.max(1, Math.floor(Number(payload.billingDay))));
+      }
+      if (payload.baselineKwh !== undefined && Number.isFinite(Number(payload.baselineKwh)) && Number(payload.baselineKwh) >= 0) {
+        cur.baselineKwh = Number(payload.baselineKwh);
+        cur.baselineSetAt = Date.now();
+      }
+      if (payload.resetBaseline === true) {
+        cur.baselineKwh = Number(db.telemetry?.energy || 0);
+        cur.baselineSetAt = Date.now();
+      }
+      writeDb(db);
+      scheduleConfigFlush(8000);
+      broadcastStateUpdate(db);
+      sendJson(res, 200, { success: true, billing: db.billing, targets: db.targets });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/safety') {
+    try {
+      const payload = await parseRequestBody(req);
+      const db = ensureAppConfig(readDb());
+      if (typeof payload.autoCutoffEnabled === 'boolean') {
+        db.safety.autoCutoffEnabled = payload.autoCutoffEnabled;
+      }
+      if (payload.autoCutoffDelaySec !== undefined && Number.isFinite(Number(payload.autoCutoffDelaySec))) {
+        db.safety.autoCutoffDelaySec = Math.min(300, Math.max(5, Math.floor(Number(payload.autoCutoffDelaySec))));
+      }
+      writeDb(db);
+      scheduleConfigFlush(8000);
+      broadcastStateUpdate(db);
+      sendJson(res, 200, { success: true, safety: db.safety });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/quiet-hours') {
+    try {
+      const payload = await parseRequestBody(req);
+      const db = ensureAppConfig(readDb());
+      if (typeof payload.enabled === 'boolean') db.quietHours.enabled = payload.enabled;
+      if (payload.start !== undefined) {
+        const norm = normalizeHhmm(payload.start);
+        if (!norm) { sendJson(res, 400, { success: false, error: 'รูปแบบเวลาเริ่มต้นไม่ถูกต้อง (HH:MM)' }); return; }
+        db.quietHours.start = norm;
+      }
+      if (payload.end !== undefined) {
+        const norm = normalizeHhmm(payload.end);
+        if (!norm) { sendJson(res, 400, { success: false, error: 'รูปแบบเวลาสิ้นสุดไม่ถูกต้อง (HH:MM)' }); return; }
+        db.quietHours.end = norm;
+      }
+      if (typeof payload.allowCritical === 'boolean') db.quietHours.allowCritical = payload.allowCritical;
+      writeDb(db);
+      scheduleConfigFlush(8000);
+      broadcastStateUpdate(db);
+      sendJson(res, 200, { success: true, quietHours: db.quietHours });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/settings/backup') {
+    const db = ensureAppConfig(readDb());
+    sendJson(res, 200, {
+      success: true,
+      version: APP_VERSION,
+      exportedAt: new Date().toISOString(),
+      settings: {
+        relayNames: db.relayNames || DEFAULT_RELAY_NAMES,
+        targets: { ...DEFAULT_TARGETS, ...(db.targets || {}) },
+        schedules: db.schedules,
+        billing: db.billing,
+        safety: db.safety,
+        quietHours: db.quietHours
+      }
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/settings/backup') {
+    try {
+      const payload = await parseRequestBody(req);
+      const src = (payload && payload.settings && typeof payload.settings === 'object') ? payload.settings : payload;
+      const db = ensureAppConfig(readDb());
+      if (src.relayNames && typeof src.relayNames === 'object') {
+        db.relayNames = { ...DEFAULT_RELAY_NAMES, ...src.relayNames };
+      }
+      if (src.targets && typeof src.targets === 'object') {
+        const merged = { ...DEFAULT_TARGETS, ...(db.targets || {}) };
+        for (const k of Object.keys(DEFAULT_TARGETS)) {
+          if (src.targets[k] !== undefined && Number.isFinite(Number(src.targets[k]))) {
+            merged[k] = Number(src.targets[k]);
+          }
+        }
+        db.targets = merged;
+      }
+      if (Array.isArray(src.schedules)) {
+        db.schedules = src.schedules.filter(s => s && ['relay1', 'relay2', 'relay3', 'relay4'].includes(s.relay) && normalizeHhmm(s.startTime) && normalizeHhmm(s.endTime));
+      }
+      if (src.billing && typeof src.billing === 'object') {
+        db.billing = { ...DEFAULT_BILLING, ...db.billing, ...src.billing };
+      }
+      if (src.safety && typeof src.safety === 'object') {
+        db.safety = { ...DEFAULT_SAFETY, ...db.safety, ...src.safety };
+      }
+      if (src.quietHours && typeof src.quietHours === 'object') {
+        db.quietHours = { ...DEFAULT_QUIET_HOURS, ...db.quietHours, ...src.quietHours };
+      }
+      writeDb(db);
+      scheduleConfigFlush(2000);
+      broadcastStateUpdate(db);
+      sendJson(res, 200, {
+        success: true,
+        restored: true,
+        settings: {
+          relayNames: db.relayNames,
+          targets: db.targets,
+          schedules: db.schedules,
+          billing: db.billing,
+          safety: db.safety,
+          quietHours: db.quietHours
+        }
+      });
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/admin/verify') {
+    try {
+      const payload = await parseRequestBody(req);
+      const db = readDb();
+      if (verifyAdminPin(payload.pin, db)) {
+        sendJson(res, 200, { success: true, valid: true });
+      } else {
+        sendJson(res, 401, { success: false, valid: false, error: 'รหัส PIN ไม่ถูกต้อง' });
+      }
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { success: false, error: err.message });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/admin/pin') {
+    try {
+      const payload = await parseRequestBody(req);
+      const db = readDb();
+      if (!verifyAdminPin(payload.currentPin, db)) {
+        sendJson(res, 401, { success: false, error: 'รหัส PIN เดิมไม่ถูกต้อง' });
+        return;
+      }
+      const newPin = String(payload.newPin || '').trim();
+      if (newPin.length < 4 || newPin.length > 32) {
+        sendJson(res, 400, { success: false, error: 'รหัส PIN ใหม่ต้องยาว 4–32 ตัวอักษร' });
+        return;
+      }
+      db.adminPinHash = hashPin(newPin);
+      writeDb(db);
+      sendJson(res, 200, { success: true, updated: true });
     } catch (err) {
       sendJson(res, err.statusCode || 400, { success: false, error: err.message });
     }
@@ -1526,16 +2308,25 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && pathname === '/api/export/csv') {
     const db = readDb();
-    const history = sanitizeHistoryArray(db.history || []);
+    const rangeParam = (url.searchParams.get('range') || 'all').toLowerCase();
+    const rangeMsMap = {
+      '24h': 24 * 3600 * 1000,
+      '7d': 7 * 24 * 3600 * 1000,
+      '30d': 30 * 24 * 3600 * 1000
+    };
+    const windowMs = rangeMsMap[rangeParam] || null;
+    const cutoff = windowMs ? (Date.now() - windowMs) : 0;
+    const history = sanitizeHistoryArray(db.history || []).filter(h => h.time >= cutoff);
     let csv = '\uFEFFTimestamp,Date,Time,Voltage(V),Current(A),Power(W),Energy(kWh),Frequency(Hz),PowerFactor(PF)\n';
     history.forEach(h => {
       const d = new Date(h.time);
       csv += `${h.time},"${d.toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok' })}","${d.toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok' })}",${h.voltage ?? ''},${h.current ?? ''},${h.power ?? ''},${h.energy ?? ''},${h.frequency ?? ''},${h.pf ?? ''}\n`;
     });
 
+    const suffix = windowMs ? rangeParam : 'all';
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=UTF-8',
-      'Content-Disposition': `attachment; filename="pzem004t-power-export-${Date.now()}.csv"`
+      'Content-Disposition': `attachment; filename="pzem004t-power-${suffix}-${Date.now()}.csv"`
     });
     res.end(csv);
     return;
@@ -2020,20 +2811,25 @@ function evaluateConnectivityWatchdog(db, now = Date.now()) {
         db.device.lastConnAlertAt = now;
         dbModified = true;
 
-        console.log(`[Connectivity Watchdog] 🔴 ESP32 CONFIRMED OFFLINE (lastSeen ${Math.round(ageMs / 1000)}s ago) — sending push alert`);
-        notifyEngine.sendNotification({
-          appId: 'my-webapp',
-          appName: 'Smart Power',
-          title: 'ระบบออฟไลน์',
-          body: 'ขาดการเชื่อมต่อจากบอร์ด ESP32 เกิน 7 นาที',
-          url: './index.html?tab=notif',
-          priority: 'high',
-          data: { event: 'offline', type: 'warning', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
-        }).then(result => {
-          if (result && result.message) broadcastSSE('new_message', result.message);
-        }).catch(err => {
-          console.error('[Connectivity Watchdog] Offline push error:', err.message);
-        });
+        ensureAppConfig(db);
+        if (isInQuietHours(db.quietHours, now)) {
+          console.log('[QuietHours] Suppressed offline connectivity alert');
+        } else {
+          console.log(`[Connectivity Watchdog] 🔴 ESP32 CONFIRMED OFFLINE (lastSeen ${Math.round(ageMs / 1000)}s ago) — sending push alert`);
+          notifyEngine.sendNotification({
+            appId: 'my-webapp',
+            appName: 'Smart Power',
+            title: 'ระบบออฟไลน์',
+            body: 'ขาดการเชื่อมต่อจากบอร์ด ESP32 เกิน 7 นาที',
+            url: './index.html?tab=notif',
+            priority: 'high',
+            data: { event: 'offline', type: 'warning', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
+          }).then(result => {
+            if (result && result.message) broadcastSSE('new_message', result.message);
+          }).catch(err => {
+            console.error('[Connectivity Watchdog] Offline push error:', err.message);
+          });
+        }
       }
     }
 
@@ -2079,20 +2875,25 @@ function evaluateConnectivityWatchdog(db, now = Date.now()) {
         db.device.recoveryLastBeatTs = 0;
         dbModified = true;
 
-        console.log(`[Connectivity Watchdog] 🟢 ESP32 CONFIRMED ONLINE (${Math.round(sustainedMs / 1000)}s sustained) — sending recovery push alert`);
-        notifyEngine.sendNotification({
-          appId: 'my-webapp',
-          appName: 'Smart Power',
-          title: 'ระบบออนไลน์แล้ว',
-          body: 'บอร์ด ESP32 กลับมาเชื่อมต่อปกติ',
-          url: './index.html?tab=notif',
-          priority: 'high',
-          data: { event: 'online', type: 'system', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
-        }).then(result => {
-          if (result && result.message) broadcastSSE('new_message', result.message);
-        }).catch(err => {
-          console.error('[Connectivity Watchdog] Online push error:', err.message);
-        });
+        ensureAppConfig(db);
+        if (isInQuietHours(db.quietHours, now)) {
+          console.log('[QuietHours] Suppressed online connectivity alert');
+        } else {
+          console.log(`[Connectivity Watchdog] 🟢 ESP32 CONFIRMED ONLINE (${Math.round(sustainedMs / 1000)}s sustained) — sending recovery push alert`);
+          notifyEngine.sendNotification({
+            appId: 'my-webapp',
+            appName: 'Smart Power',
+            title: 'ระบบออนไลน์แล้ว',
+            body: 'บอร์ด ESP32 กลับมาเชื่อมต่อปกติ',
+            url: './index.html?tab=notif',
+            priority: 'high',
+            data: { event: 'online', type: 'system', source: 'connectivity-watchdog', lastSeen: lastSeenMs }
+          }).then(result => {
+            if (result && result.message) broadcastSSE('new_message', result.message);
+          }).catch(err => {
+            console.error('[Connectivity Watchdog] Online push error:', err.message);
+          });
+        }
       }
     }
 
@@ -2113,6 +2914,137 @@ function startOnlineOfflineWatchdog() {
   setInterval(tick, 15000);
 }
 
+// -------------------------------------------------------------
+// 24/7 AUTOMATION SCHEDULER (Countdown Timers, Recurring Schedules & Auto-Safety Cutoff)
+// -------------------------------------------------------------
+function runAutomationTick(db, now = Date.now()) {
+  ensureAppConfig(db);
+  db.relays = db.relays || { relay1: false, relay2: false, relay3: false, relay4: false };
+  const relayNames = { ...DEFAULT_RELAY_NAMES, ...(db.relayNames || {}) };
+  let relayChanged = false;
+  let configChanged = false;
+  let pushReason = 'AutomationEngine';
+
+  // 1. Countdown Timers (active in BOTH auto & manual modes)
+  for (const [relayKey, timer] of Object.entries(db.timers || {})) {
+    if (!timer || !['relay1', 'relay2', 'relay3', 'relay4'].includes(relayKey)) {
+      delete db.timers[relayKey];
+      configChanged = true;
+      continue;
+    }
+    if (now >= Number(timer.executeAt || 0)) {
+      const targetState = Boolean(timer.targetState);
+      db.relays[relayKey] = targetState;
+      delete db.timers[relayKey];
+      relayChanged = true;
+      configChanged = true;
+      pushReason = 'CountdownTimer';
+
+      const stateLabel = targetState ? 'เปิด' : 'ปิด';
+      const rName = relayNames[relayKey] || relayKey;
+      console.log(`[CountdownTimer] ⏱️ Executed: ${stateLabel} ${rName} (${relayKey})`);
+      if (!isInQuietHours(db.quietHours, now)) {
+        notifyEngine.sendNotification({
+          appId: 'my-webapp',
+          appName: 'Smart Power',
+          title: 'ครบเวลานับถอยหลัง',
+          body: `${stateLabel} ${rName} แล้ว`,
+          url: './index.html?tab=control',
+          priority: 'normal',
+          data: { event: 'timer', relay: relayKey, targetState, source: 'automation-scheduler' }
+        }).then(result => {
+          if (result && result.message) broadcastSSE('new_message', result.message);
+        }).catch(() => {});
+      }
+    }
+  }
+
+  // 2. Recurring Schedules (active ONLY in auto mode)
+  if (liveControlMode === 'auto' && Array.isArray(db.schedules) && db.schedules.length > 0) {
+    const actions = evaluateSchedulesAt(db.schedules, now);
+    for (const act of actions) {
+      if (act.reason === 'start') act.schedule.lastOnKey = act.key;
+      else act.schedule.lastOffKey = act.key;
+      db.relays[act.relay] = act.targetState;
+      relayChanged = true;
+      configChanged = true;
+      pushReason = 'ScheduleEngine';
+
+      const stateLabel = act.targetState ? 'เปิด' : 'ปิด';
+      const rName = relayNames[act.relay] || act.relay;
+      const labelSuffix = act.schedule.label ? ` (${act.schedule.label})` : '';
+      console.log(`[ScheduleEngine] 🗓️ Triggered: ${stateLabel} ${rName}${labelSuffix} @ ${act.key}`);
+      if (!isInQuietHours(db.quietHours, now)) {
+        notifyEngine.sendNotification({
+          appId: 'my-webapp',
+          appName: 'Smart Power',
+          title: 'ตารางเวลาอัตโนมัติ',
+          body: `${stateLabel} ${rName}${labelSuffix} ตามเวลาที่ตั้งไว้`,
+          url: './index.html?tab=control',
+          priority: 'normal',
+          data: { event: 'schedule', scheduleId: act.scheduleId, relay: act.relay, targetState: act.targetState, source: 'automation-scheduler' }
+        }).then(result => {
+          if (result && result.message) broadcastSSE('new_message', result.message);
+        }).catch(() => {});
+      }
+    }
+  }
+
+  // 3. Auto-Safety Overload Cutoff (active ONLY in auto mode when enabled)
+  const isOnline = Boolean(db.device && db.device.lastSeen && (now - Number(db.device.lastSeen) < ONLINE_TIMEOUT_MS));
+  const powerMax = Number((db.targets && db.targets.powerMax) || DEFAULT_TARGETS.powerMax);
+  const currentW = Number((db.telemetry && db.telemetry.power) || 0);
+  const anyRelayOn = Boolean(db.relays.relay1 || db.relays.relay2 || db.relays.relay3 || db.relays.relay4);
+
+  if (liveControlMode === 'auto' && db.safety.autoCutoffEnabled === true && isOnline && currentW > powerMax && anyRelayOn) {
+    if (autoSafetyOverloadSince === 0) {
+      autoSafetyOverloadSince = now;
+    }
+    const delayMs = Math.max(5, Number(db.safety.autoCutoffDelaySec || 30)) * 1000;
+    if (now - autoSafetyOverloadSince >= delayMs) {
+      autoSafetyOverloadSince = 0;
+      db.relays.relay1 = false;
+      db.relays.relay2 = false;
+      db.relays.relay3 = false;
+      db.relays.relay4 = false;
+      relayChanged = true;
+      pushReason = 'AutoSafetyCutoff';
+
+      console.log(`[AutoSafety] 🚨 Overload ${currentW.toFixed(0)}W > ${powerMax}W sustained >= ${delayMs / 1000}s — cutting off all relays!`);
+      triggerSensorAlert(
+        'ตัดโหลดอัตโนมัติ (ไฟเกินพิกัด)',
+        `กำลังไฟ ${currentW.toFixed(0)} W เกิน ${powerMax} W ต่อเนื่อง ${Math.round(delayMs / 1000)} วินาที ระบบปิด Relay 1–4 ทั้งหมดแล้ว`,
+        { metric: 'safety_cutoff', val: currentW, powerMax, critical: true },
+        'high'
+      );
+    }
+  } else {
+    autoSafetyOverloadSince = 0;
+  }
+
+  if (relayChanged || configChanged) {
+    writeDb(db);
+    if (configChanged) scheduleConfigFlush(8000);
+    if (relayChanged) {
+      localMutationHoldUntil = now + 5500;
+      broadcastStateUpdate(db);
+      scheduleGithubCommandPush(pushReason);
+      forwardEventToS3(pushReason.toLowerCase(), db.relays, db.telemetry);
+    }
+  }
+}
+
+function startAutomationScheduler() {
+  const tick = () => {
+    try {
+      const db = readDb();
+      runAutomationTick(db, Date.now());
+    } catch (_) {}
+  };
+  setTimeout(tick, 5000);
+  setInterval(tick, 15000);
+}
+
 function startKeepAlive() {
   setInterval(async () => {
     const targetUrl = activeTunnelUrl || process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
@@ -2122,27 +3054,84 @@ function startKeepAlive() {
   }, 3 * 60 * 1000);
 }
 
-process.on('uncaughtException', (err) => {
-  console.error('⚠️ Uncaught Exception (Server kept alive):', err.message);
-});
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Shutdown] Received ${signal} — flushing local DB & pending GitHub snapshots...`);
+  try { flushDbNow(); } catch (_) {}
 
-process.on('unhandledRejection', (reason) => {
-  console.error('⚠️ Unhandled Rejection (Server kept alive):', reason);
-});
+  const flushTasks = [];
+  if (historyDirty && BRIDGE_CFG.githubToken) {
+    flushTasks.push(persistHistoryToGithub(true, historyPendingOverwrite).catch(() => {}));
+  }
+  if (configDirty && BRIDGE_CFG.githubToken) {
+    flushTasks.push(persistAppConfigToGithub(true).catch(() => {}));
+  }
+  if (flushTasks.length > 0) {
+    await Promise.race([
+      Promise.allSettled(flushTasks),
+      new Promise(resolve => setTimeout(resolve, 4000))
+    ]);
+  }
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`=======================================================`);
-  console.log(`⚡ Smart Power IoT (Ultra-Fast SSE + ETag Sync) Running!`);
-  console.log(`💻 Local URL:      http://localhost:${PORT}`);
-  console.log(`🛠️ Admin Center:   http://localhost:${PORT}/admin.html`);
-  console.log(`☁️ GitHub 2-Way:   ${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo} (${BRIDGE_CFG.githubToken ? 'ACTIVE (ETag 2.5s)' : 'READ-ONLY'})`);
-  console.log(`💾 ESP32-S3 Sync:  ${BRIDGE_CFG.s3ServerUrl}`);
-  console.log(`=======================================================`);
-  startHistoryPersistenceScheduler();
-  startGitHubTelemetryPoller();
-  startOnlineOfflineWatchdog();
-  startS3LocalServerSync();
-  startAutoTunnel();
-  startCloudBridgeWatcher();
-  startKeepAlive();
-});
+  for (const res of sseClients) {
+    try { res.end(); } catch (_) {}
+  }
+  sseClients.clear();
+  try { server.close(() => process.exit(0)); } catch (_) { process.exit(0); }
+  setTimeout(() => process.exit(0), 1000).unref();
+}
+
+function startServer(listenPort = PORT) {
+  process.on('uncaughtException', (err) => {
+    console.error('⚠️ Uncaught Exception (Server kept alive):', err.message);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error('⚠️ Unhandled Rejection (Server kept alive):', reason);
+  });
+  process.removeAllListeners('SIGINT');
+  process.removeAllListeners('SIGTERM');
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+
+  return server.listen(listenPort, '0.0.0.0', () => {
+    console.log(`=======================================================`);
+    console.log(`⚡ Smart Power IoT v${APP_VERSION} (Ultra-Fast SSE + ETag Sync) Running!`);
+    console.log(`💻 Local URL:      http://localhost:${listenPort}`);
+    console.log(`🛠️ Admin Center:   http://localhost:${listenPort}/admin.html`);
+    console.log(`☁️ GitHub 2-Way:   ${BRIDGE_CFG.githubOwner}/${BRIDGE_CFG.githubRepo} (${BRIDGE_CFG.githubToken ? 'ACTIVE (ETag 2.5s)' : 'READ-ONLY'})`);
+    console.log(`💾 ESP32-S3 Sync:  ${BRIDGE_CFG.s3ServerUrl}`);
+    console.log(`=======================================================`);
+    startSseHeartbeat();
+    startHistoryPersistenceScheduler();
+    startGitHubTelemetryPoller();
+    startOnlineOfflineWatchdog();
+    startAutomationScheduler();
+    startS3LocalServerSync();
+    startAutoTunnel();
+    startCloudBridgeWatcher();
+    startKeepAlive();
+  });
+}
+
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = {
+  APP_VERSION,
+  server,
+  startServer,
+  isPzemReadingSane,
+  sanitizeHistoryArray,
+  compactHistoryMultiRes,
+  getBangkokParts,
+  evaluateSchedulesAt,
+  isInQuietHours,
+  calculatePeaBill,
+  hashPin,
+  verifyAdminPin,
+  ensureAppConfig,
+  runAutomationTick
+};

@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "Smart Power IoT",
   "short_name": "Smart Power",
   "description": "ระบบวัดพลังงานไฟฟ้า PZEM-004T และควบคุมอุปกรณ์อัจฉริยะ Smart Power IoT แบบเต็มจอ Standalone",
@@ -36,6 +37,29 @@
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "ควบคุมรีเลย์",
+      "short_name": "ควบคุม",
+      "description": "เปิด-ปิดรีเลย์และตั้งเวลานับถอยหลัง",
+      "url": "./index.html?tab=control",
+      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "กราฟพลังงาน",
+      "short_name": "กราฟ",
+      "description": "ดูกราฟกำลังไฟและสถิติค่าไฟย้อนหลัง",
+      "url": "./index.html?tab=graph",
+      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "การแจ้งเตือน",
+      "short_name": "แจ้งเตือน",
+      "description": "ตรวจสอบประวัติการแจ้งเตือนและสถานะไฟ",
+      "url": "./index.html?tab=notif",
+      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

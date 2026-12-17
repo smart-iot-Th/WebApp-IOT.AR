@@ -17,7 +17,37 @@
     href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
     rel="stylesheet">
 
-  <link rel="stylesheet" href="css/admin.css?v=7.0">
+  <link rel="stylesheet" href="css/admin.css?v=8.0">
+  <style>
+    /* Map AppUI CSS variables to Admin Theme variables */
+    :root {
+      --bg-card: var(--admin-surface);
+      --bg-input: var(--admin-surface-card);
+      --border-card: var(--admin-border);
+      --text-title: var(--admin-text-title);
+      --text-body: var(--admin-text-body);
+      --text-muted: var(--admin-text-muted);
+      --primary: var(--admin-primary);
+      --primary-gradient: linear-gradient(135deg, var(--admin-primary), var(--admin-primary-dark));
+    }
+    .appui-backdrop { position: fixed; inset: 0; z-index: 10000; background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; opacity: 0; transition: opacity 0.16s ease; }
+    .appui-backdrop.open { opacity: 1; }
+    .appui-dialog { width: 100%; max-width: 400px; background: var(--admin-surface); border: 1px solid var(--admin-border); border-radius: 18px; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.45); color: var(--admin-text-body); transform: translateY(8px) scale(0.98); transition: transform 0.16s ease; }
+    .appui-backdrop.open .appui-dialog { transform: translateY(0) scale(1); }
+    .appui-dialog-title { font-size: 1.05rem; font-weight: 700; color: var(--admin-text-title); margin-bottom: 8px; }
+    .appui-dialog-msg { font-size: 0.88rem; color: var(--admin-text-muted); line-height: 1.5; margin-bottom: 14px; white-space: pre-line; }
+    .appui-dialog-input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--admin-border); background: var(--admin-surface-card); color: var(--admin-text-title); font-family: inherit; font-size: 0.92rem; margin-bottom: 14px; outline: none; }
+    .appui-actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .appui-btn { padding: 9px 16px; border-radius: 10px; border: 1px solid var(--admin-border); background: transparent; color: var(--admin-text-title); font-family: inherit; font-size: 0.86rem; font-weight: 600; cursor: pointer; }
+    .appui-btn-primary { background: var(--admin-primary); border-color: var(--admin-primary); color: #fff; }
+    .appui-btn-danger { background: var(--admin-danger); border-color: var(--admin-danger); color: #fff; }
+    .appui-toast { position: fixed; top: 18px; left: 50%; transform: translate(-50%, -14px); opacity: 0; z-index: 10001; display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 12px; background: var(--admin-surface); border: 1px solid var(--admin-border); color: var(--admin-text-title); font-size: 0.86rem; font-weight: 500; box-shadow: 0 12px 32px rgba(0,0,0,0.38); max-width: 92vw; transition: opacity 0.2s ease, transform 0.2s ease; }
+    .appui-toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .appui-toast-success { border-color: rgba(16,185,129,0.55); }
+    .appui-toast-error { border-color: rgba(239,68,68,0.55); }
+    .appui-toast-warning { border-color: rgba(245,158,11,0.55); }
+    .appui-toast-action { padding: 4px 10px; border-radius: 8px; border: none; background: var(--admin-primary); color: #fff; font-family: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+  </style>
 </head>
 
 <body>
@@ -27,7 +57,7 @@
     <div class="admin-pin-card">
       <div class="admin-pin-icon">🔒</div>
       <h2 class="admin-pin-title">เข้าสู่ระบบหลังบ้าน</h2>
-      <p class="admin-pin-desc">กรุณาระบุรหัสผ่านแอดมินเพื่อควบคุมระบบ (รหัสเริ่มต้น: <strong>admin1234</strong>)</p>
+      <p class="admin-pin-desc">กรุณาระบุรหัสผ่านแอดมินเพื่อควบคุมระบบ (ตรวจสอบความปลอดภัยผ่านเซิร์ฟเวอร์)</p>
 
       <form id="adminPinForm" onsubmit="handleAdminUnlock(event)">
         <input type="password" id="adminPinInput" class="admin-pin-input" placeholder="••••••••" maxlength="16"
@@ -237,8 +267,10 @@
                 </svg>
               </div>
               <div>
-                <div class="device-notif-title">ระบบแจ้งเตือน &amp; เสียงเตือนในตัว Web App (Built-in Push &amp; Sound)</div>
-                <div class="device-notif-sub">ส่งสัญญาณเตือนหน้าจอล็อคและเสียงเตือนอัจฉริยะในตัว Web App เข้าอุปกรณ์ที่เปิดรับโดยไม่ต้องตั้งค่า Hub ภายนอก
+                <div class="device-notif-title">ระบบแจ้งเตือน &amp; เสียงเตือนในตัว Web App (Built-in Push &amp; Sound)
+                </div>
+                <div class="device-notif-sub">ส่งสัญญาณเตือนหน้าจอล็อคและเสียงเตือนอัจฉริยะในตัว Web App
+                  เข้าอุปกรณ์ที่เปิดรับโดยไม่ต้องตั้งค่า Hub ภายนอก
                 </div>
               </div>
             </div>
@@ -251,13 +283,15 @@
           <!-- NotifyHub Live Connection & Devices Info -->
           <div class="notifyhub-info-bar">
             <div class="notifyhub-info-top">
-              <span class="notifyhub-conn-pill" id="adminHubConnBadge">🟢 ระบบแจ้งเตือนในแอปพร้อมใช้งาน (1 เครื่องที่เปิดรับ)</span>
+              <span class="notifyhub-conn-pill" id="adminHubConnBadge">🟢 ระบบแจ้งเตือนในแอปพร้อมใช้งาน (1
+                เครื่องที่เปิดรับ)</span>
               <button type="button" class="btn-notifyhub-config-toggle" onclick="toggleAdminHubConfig()">
                 ⚙️ เลือกเครื่องปลายทาง / ตั้งค่าเสียงเตือน
               </button>
             </div>
             <div class="notifyhub-devices-summary" id="adminHubDevicesSummary">
-              📱 สถานะเครื่องนี้: <strong>เปิดรับข้อความแล้ว ✅</strong> • ซิงค์ข้อมูลร่วมกัน 1 อุปกรณ์ • 🔊 เสียงเตือนในแอป: เปิดอยู่
+              📱 สถานะเครื่องนี้: <strong>เปิดรับข้อความแล้ว ✅</strong> • ซิงค์ข้อมูลร่วมกัน 1 อุปกรณ์ • 🔊
+              เสียงเตือนในแอป: เปิดอยู่
             </div>
           </div>
 
@@ -284,7 +318,8 @@
             <div class="notifyhub-field-group">
               <label class="notifyhub-label">🔊 ระบบเสียงเตือนในตัว Web App (Built-in Sound Synthesizer):</label>
               <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                <button type="button" class="admin-btn outline" id="adminBtnSoundToggle" onclick="toggleAdminSoundAlert()" style="flex: 1; min-width: 220px;">
+                <button type="button" class="admin-btn outline" id="adminBtnSoundToggle"
+                  onclick="toggleAdminSoundAlert()" style="flex: 1; min-width: 220px;">
                   🔊 เสียงเตือนในตัวแอป: เปิดอยู่ ✅ (คลิกเพื่อปิด)
                 </button>
                 <button type="button" class="admin-btn outline" onclick="testAdminSoundAlert('normal')">
@@ -481,7 +516,8 @@
               <span class="admin-status-pill warning">สำหรับทดสอบ</span>
             </div>
             <p style="font-size: 0.82rem; color: var(--admin-text-muted); margin-bottom: 16px;">
-              ปรับค่าสไลเดอร์แล้วกด <strong>"ส่งข้อมูลจำลอง"</strong> เพื่อทดสอบการแสดงผลและระบบแจ้งเตือน Web Push เข้ามือถือทันที
+              ปรับค่าสไลเดอร์แล้วกด <strong>"ส่งข้อมูลจำลอง"</strong> เพื่อทดสอบการแสดงผลและระบบแจ้งเตือน Web Push
+              เข้ามือถือทันที
             </p>
 
             <div class="admin-slider-row">
@@ -489,8 +525,8 @@
                 <span>⚡ แรงดันไฟฟ้า (Voltage):</span>
                 <span id="simValVoltage">232.0 V</span>
               </div>
-              <input type="range" class="admin-range-input" id="simRangeVoltage" min="170" max="265" step="0.5" value="232.0"
-                oninput="updateSimLabel('voltage', this.value, 'V')">
+              <input type="range" class="admin-range-input" id="simRangeVoltage" min="170" max="265" step="0.5"
+                value="232.0" oninput="updateSimLabel('voltage', this.value, 'V')">
             </div>
 
             <div class="admin-slider-row">
@@ -498,8 +534,8 @@
                 <span>🔌 กระแสไฟฟ้า (Current):</span>
                 <span id="simValCurrent">1.850 A</span>
               </div>
-              <input type="range" class="admin-range-input" id="simRangeCurrent" min="0" max="20" step="0.1" value="1.85"
-                oninput="updateSimLabel('current', this.value, 'A')">
+              <input type="range" class="admin-range-input" id="simRangeCurrent" min="0" max="20" step="0.1"
+                value="1.85" oninput="updateSimLabel('current', this.value, 'A')">
             </div>
 
             <div class="admin-slider-row">
@@ -516,8 +552,8 @@
                 <span>🔋 พลังงานสะสม (Energy):</span>
                 <span id="simValEnergy">1.250 kWh</span>
               </div>
-              <input type="range" class="admin-range-input" id="simRangeEnergy" min="0" max="150" step="0.5" value="1.25"
-                oninput="updateSimLabel('energy', this.value, 'kWh')">
+              <input type="range" class="admin-range-input" id="simRangeEnergy" min="0" max="150" step="0.5"
+                value="1.25" oninput="updateSimLabel('energy', this.value, 'kWh')">
             </div>
 
             <div class="admin-slider-row">
@@ -525,8 +561,8 @@
                 <span>〰️ ความถี่ (Frequency):</span>
                 <span id="simValFrequency">50.0 Hz</span>
               </div>
-              <input type="range" class="admin-range-input" id="simRangeFrequency" min="47" max="53" step="0.1" value="50.0"
-                oninput="updateSimLabel('frequency', this.value, 'Hz')">
+              <input type="range" class="admin-range-input" id="simRangeFrequency" min="47" max="53" step="0.1"
+                value="50.0" oninput="updateSimLabel('frequency', this.value, 'Hz')">
             </div>
 
             <div class="admin-slider-row">
@@ -698,16 +734,20 @@
               <span class="admin-status-pill online">แนะนำ</span>
             </div>
             <p style="font-size: 0.82rem; color: var(--admin-text-muted); margin-bottom: 12px;">
-              วาง GitHub Token ของคุณแล้วกดสร้างลิงก์ เพื่อส่งเข้า LINE / AirDrop เปิดบน iPhone ครั้งเดียว จับคู่เสร็จทันทีไม่พิมพ์ตกหล่น
+              วาง GitHub Token ของคุณแล้วกดสร้างลิงก์ เพื่อส่งเข้า LINE / AirDrop เปิดบน iPhone ครั้งเดียว
+              จับคู่เสร็จทันทีไม่พิมพ์ตกหล่น
             </p>
             <div class="admin-input-group">
               <label class="admin-input-label">GitHub Personal Access Token:</label>
-              <input type="password" id="adminPairTokenInput" class="admin-input" placeholder="github_pat_... หรือ ghp_...">
+              <input type="password" id="adminPairTokenInput" class="admin-input"
+                placeholder="github_pat_... หรือ ghp_...">
             </div>
-            <button type="button" class="admin-btn primary" style="width:100%;margin-bottom:10px;" onclick="generateMobilePairingLink()">
+            <button type="button" class="admin-btn primary" style="width:100%;margin-bottom:10px;"
+              onclick="generateMobilePairingLink()">
               🔗 สร้างและคัดลอกลิงก์จับคู่มือถือ
             </button>
-            <input type="text" id="adminPairLinkOutput" class="admin-input" readonly placeholder="ลิงก์จับคู่จะแสดงที่นี่..." style="font-size:0.78rem;opacity:0.85;">
+            <input type="text" id="adminPairLinkOutput" class="admin-input" readonly
+              placeholder="ลิงก์จับคู่จะแสดงที่นี่..." style="font-size:0.78rem;opacity:0.85;">
           </div>
 
           <!-- Firebase Cloud Database Card -->
@@ -768,8 +808,8 @@
             <div>
               <div class="admin-input-group">
                 <label class="admin-input-label">VAPID Public Key (กุญแจสาธารณะสำหรับมือถือ):</label>
-                <input type="text" id="adminVapidKeyDisplay" class="admin-input" readonly
-                  value="" placeholder="กำลังโหลด VAPID Public Key...">
+                <input type="text" id="adminVapidKeyDisplay" class="admin-input" readonly value=""
+                  placeholder="กำลังโหลด VAPID Public Key...">
               </div>
               <button type="button" class="admin-btn outline"
                 onclick="copyToClipboard(document.getElementById('adminVapidKeyDisplay').value)">
@@ -790,11 +830,36 @@
             </div>
           </div>
         </div>
+        <!-- Change Admin PIN Security Card -->
+        <div class="admin-card" style="margin-top: 20px;">
+          <div class="admin-card-header">
+            <div class="admin-card-title">
+              <span>🔑 เปลี่ยนรหัสผ่านแอดมิน (Change Admin PIN)</span>
+            </div>
+            <span class="admin-status-pill online">Server-Verified</span>
+          </div>
+          <p style="font-size: 0.82rem; color: var(--admin-text-muted); margin-bottom: 14px;">
+            เปลี่ยนรหัสผ่านสำหรับปลดล็อคหน้า Admin Control Center (เข้ารหัสด้วย scrypt บนเซิร์ฟเวอร์)
+          </p>
+          <div class="admin-grid-3" style="margin-bottom: 12px;">
+            <div class="admin-input-group" style="margin-bottom: 0;">
+              <label class="admin-input-label">รหัสผ่านปัจจุบัน:</label>
+              <input type="password" id="adminCurrentPinInput" class="admin-input" placeholder="รหัสผ่านเดิม" autocomplete="current-password">
+            </div>
+            <div class="admin-input-group" style="margin-bottom: 0;">
+              <label class="admin-input-label">รหัสผ่านใหม่ (อย่างน้อย 4 ตัวอักษร):</label>
+              <input type="password" id="adminNewPinInput" class="admin-input" placeholder="รหัสผ่านใหม่" autocomplete="new-password">
+            </div>
+            <div class="admin-input-group" style="margin-bottom: 0;">
+              <label class="admin-input-label">ยืนยันรหัสผ่านใหม่:</label>
+              <input type="password" id="adminConfirmPinInput" class="admin-input" placeholder="พิมพ์รหัสผ่านใหม่อีกครั้ง" autocomplete="new-password">
+            </div>
+          </div>
+          <button type="button" class="admin-btn primary" id="btnChangeAdminPin" onclick="changeAdminPin()">
+            🔐 บันทึกรหัสผ่านใหม่
+          </button>
+        </div>
       </section>
-
-
-      <!-- ============================================================
-           TAB 6: บันทึกข้อมูล & ส่งออก CSV (Data Logs & Export)
            ============================================================ -->
       <section class="admin-panel" id="panel-logs">
         <div class="admin-section-header">
@@ -829,14 +894,17 @@
           </div>
           <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px;">
             <p style="margin: 0; font-size: 0.86rem; color: var(--admin-text-muted); line-height: 1.6;">
-              ใช้สำหรับล้างค่าขยะ/สัญญาณรบกวน (EMI Spike) หรือรีเซ็ตข้อมูลกราฟวิเคราะห์พลังงานทั้งหมด (กำลังไฟฟ้า W, แรงดัน V, กระแส A, พลังงานสะสม kWh)
+              ใช้สำหรับล้างค่าขยะ/สัญญาณรบกวน (EMI Spike) หรือรีเซ็ตข้อมูลกราฟวิเคราะห์พลังงานทั้งหมด (กำลังไฟฟ้า W,
+              แรงดัน V, กระแส A, พลังงานสะสม kWh)
               โดยระบบจะส่งสัญญาณรีเฟรชหน้ากราฟวิเคราะห์ใน Web App ทุกเครื่องแบบเรียลไทม์ทันที
             </p>
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-              <button type="button" class="admin-btn outline" id="btnCleanGraphSpikes" onclick="cleanAdminGraphSpikes()">
+              <button type="button" class="admin-btn outline" id="btnCleanGraphSpikes"
+                onclick="cleanAdminGraphSpikes()">
                 🧹 ล้างเฉพาะค่าพุ่งผิดปกติ (Clean EMI Spikes)
               </button>
-              <button type="button" class="admin-btn danger" id="btnClearGraphHistory" onclick="clearAdminGraphHistory()">
+              <button type="button" class="admin-btn danger" id="btnClearGraphHistory"
+                onclick="clearAdminGraphHistory()">
                 🗑️ ล้างข้อมูลกราฟทั้งหมด (Clear Graph History)
               </button>
             </div>
@@ -872,8 +940,9 @@
     </main>
   </div>
 
-  <script src="sdk/notify-model.js?v=7.0"></script>
-  <script src="js/admin.js?v=7.0"></script>
+  <script src="js/ui-kit.js?v=8.0"></script>
+  <script src="sdk/notify-model.js?v=8.0"></script>
+  <script src="js/admin.js?v=8.0"></script>
 </body>
 
 </html>

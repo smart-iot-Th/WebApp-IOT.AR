@@ -32,6 +32,14 @@ let historyFetchInFlight = null;
 const relayHoldUntil = { relay1: 0, relay2: 0, relay3: 0, relay4: 0 };
 let modeHoldUntil = 0;
 const chartBadgeHoldUntil = {};
+const chartDrawnPtsMap = {};
+let lastTelemetryUpdatedAt = 0;
+let lastTelemetryRssi = null;
+let activeTimersMap = {};
+let timerModalTargetState = false;
+let pinBuffer = '';
+
+const THAI_DAYS_SHORT = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
 const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
@@ -52,7 +60,14 @@ function getSavedGithubToken() {
   return clean;
 }
 
-function showPowerToast(msg, type = 'info') {
+function escHtml(str) {
+  return window.AppUI ? window.AppUI.escapeHtml(str) : String(str ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function showPowerToast(msg, type = 'info', opts = {}) {
+  if (window.AppUI && typeof window.AppUI.toast === 'function') {
+    return window.AppUI.toast(msg, type, opts);
+  }
   let el = document.getElementById('powerToastBanner');
   if (!el) {
     el = document.createElement('div');
@@ -194,8 +209,8 @@ window.openS3ServerModal = async function() {
     const kbUsed = s.flash_used ? (s.flash_used / 1024).toFixed(1) : '--';
     box.innerHTML = `
       <div style="color:#10b981;font-weight:700;margin-bottom:6px;">🟢 ESP32-S3 ออนไลน์ (ผ่าน Hub Proxy)</div>
-      <div>• IP: <b>${s.ip || '192.168.1.200'}</b> | Wi-Fi: <b>${s.rssi ?? '--'} dBm</b></div>
-      <div>• บันทึกข้อมูลแล้ว: <b>${s.written || 0}</b> รายการ | Flash ใช้ไป: <b>${kbUsed} KB</b></div>
+      <div>• IP: <b>${escHtml(s.ip || '192.168.1.200')}</b> | Wi-Fi: <b>${escHtml(s.rssi ?? '--')} dBm</b></div>
+      <div>• บันทึกข้อมูลแล้ว: <b>${escHtml(s.written || 0)}</b> รายการ | Flash ใช้ไป: <b>${escHtml(kbUsed)} KB</b></div>
       <div style="color:var(--text-muted);font-size:0.78rem;margin-top:6px;">หมายเหตุ: การเปิดหน้าเว็บตรง <code>http://192.168.1.200/</code> ต้องต่อ Wi-Fi วงเดียวกับบอร์ด</div>
     `;
     return;
@@ -224,7 +239,14 @@ window.copyS3Url = async function() {
     await navigator.clipboard.writeText('http://192.168.1.200/');
     showPowerToast('📋 คัดลอก http://192.168.1.200/ แล้ว', 'success');
   } catch (_) {
-    prompt('คัดลอกลิงก์ด้านล่างเพื่อเปิดใน Safari:', 'http://192.168.1.200/');
+    if (window.AppUI) {
+      await AppUI.prompt({
+        title: 'คัดลอกลิงก์ ESP32-S3',
+        message: 'คัดลอกลิงก์ด้านล่างเพื่อเปิดในเบราว์เซอร์:',
+        defaultValue: 'http://192.168.1.200/',
+        confirmText: 'ปิด'
+      });
+    }
   }
 };
 
@@ -435,7 +457,7 @@ function saveCachedHubUrl(url) {
 document.addEventListener('DOMContentLoaded', () => {
   processOneTapPairingFromUrl();
   initTheme();
-  initAuth();
+  initPinLock();
   initSplashScreen();
   initNavigation();
   try {
@@ -449,8 +471,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   initDeviceStates();
   initThresholdLabels();
+  initBillingUI();
+  initQuietHoursUI();
+  initSafetyUI();
+  initPinStatusLabel();
+  initChartScrubbing();
   updateGithubTokenStatusUI(true);
   renderScheduleList();
+  renderCountdownBadges();
+  updateAutoSummaryCard();
 
   // Instant chart hydration from localStorage cache before first network poll finishes
   const cachedHistory = FarmStorage.getHistoryCache ? FarmStorage.getHistoryCache() : [];
@@ -463,6 +492,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   startEsp32Polling();
   fetchHistoryForRange(currentChartRange, true);
+  setInterval(updateFreshnessBar, 5000);
+  setInterval(renderCountdownBadges, 1000);
   if (window.IoTFirebase) {
     const input = document.getElementById('firebaseDbUrlInput');
     if (input) input.value = window.IoTFirebase.getUrl();
@@ -567,43 +598,20 @@ function reschedulePolling() {
   pollTimer = setInterval(fetchEsp32Telemetry, intervalMs);
 }
 
-// --- SPLASH / LOADING SCREEN CONTROLLER ---
+// --- FAST SPLASH SCREEN CONTROLLER (<= 250ms, Zero Artificial Wait) ---
 function initSplashScreen() {
   const splash = document.getElementById('appSplashScreen');
   const progressFill = document.getElementById('splashProgressFill');
   const statusText = document.getElementById('splashStatusText');
   if (!splash) return;
 
-  const steps = [
-    { progress: 35, text: 'กำลังเชื่อมต่อ Smart Power IoT...' },
-    { progress: 75, text: 'ซิงค์เซนเซอร์ PZEM-004T แบบเรียลไทม์...' },
-    { progress: 100, text: 'พร้อมใช้งาน' }
-  ];
-
-  let currentStep = 0;
-  const runStep = () => {
-    if (currentStep < steps.length) {
-      const step = steps[currentStep];
-      if (progressFill) progressFill.style.width = `${step.progress}%`;
-      if (statusText) statusText.textContent = step.text;
-      currentStep++;
-      setTimeout(runStep, 180);
-    } else {
-      setTimeout(() => {
-        splash.classList.add('splash-hidden');
-        splash.setAttribute('aria-hidden', 'true');
-        setTimeout(() => { splash.style.display = 'none'; }, 400);
-      }, 150);
-    }
-  };
-
-  setTimeout(runStep, 50);
+  if (progressFill) progressFill.style.width = '100%';
+  if (statusText) statusText.textContent = 'พร้อมใช้งาน';
   setTimeout(() => {
-    if (!splash.classList.contains('splash-hidden')) {
-      splash.classList.add('splash-hidden');
-      setTimeout(() => { splash.style.display = 'none'; }, 400);
-    }
-  }, 2000);
+    splash.classList.add('splash-hidden');
+    splash.setAttribute('aria-hidden', 'true');
+    setTimeout(() => { splash.style.display = 'none'; }, 220);
+  }, 160);
 }
 
 // --- THEME CONTROLLER (Light / Dark Mode) ---
@@ -636,7 +644,9 @@ function initNavigation() {
 
   window.switchTab = function(targetTab) {
     navButtons.forEach(btn => {
-      btn.classList.toggle('active', btn.getAttribute('data-tab') === targetTab);
+      const isAct = btn.getAttribute('data-tab') === targetTab;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
     });
     tabPanels.forEach(panel => {
       panel.classList.toggle('active', panel.id === `tab-${targetTab}`);
@@ -674,7 +684,6 @@ function syncRelayUI(devices, names) {
   ['relay1', 'relay2', 'relay3', 'relay4'].forEach((key, idx) => {
     const isOn = Boolean(devices[key]);
     const label = (names && names[key]) ? names[key] : `อุปกรณ์ช่องที่ ${idx + 1}`;
-    const shortName = `ช่อง ${idx + 1}`;
 
     const capKey = key.charAt(0).toUpperCase() + key.slice(1);
     const sw = document.getElementById(`switch${capKey}`);
@@ -693,7 +702,10 @@ function syncRelayUI(devices, names) {
     if (pill) pill.classList.toggle('on', isOn);
 
     const qName = document.getElementById(`quickName${capKey}`);
-    if (qName) qName.textContent = shortName;
+    if (qName) {
+      qName.textContent = label;
+      qName.title = label;
+    }
 
     const qState = document.getElementById(`quickState${capKey}`);
     if (qState) qState.textContent = isOn ? 'เปิด' : 'ปิด';
@@ -747,57 +759,73 @@ window.toggleQuickRelay = function(key) {
 };
 
 window.toggleDevice = async function(name, state) {
-  // 1. Instant Optimistic UI + 5s Mutation Hold Guard
+  // 1. Instant Optimistic UI + 5s Mutation Hold Guard + pending shimmer
   relayHoldUntil[name] = Date.now() + 5000;
   const devices = FarmStorage.setDevice(name, state);
   syncRelayUI(devices, FarmStorage.getRelayNames());
+  const capKey = name.charAt(0).toUpperCase() + name.slice(1);
+  const pill = document.getElementById(`quickPill${capKey}`);
+  if (pill) pill.classList.add('pending');
 
   if (window.IoTFirebase && window.IoTFirebase.isConfigured()) {
     window.IoTFirebase.setRelay(name, state);
   }
 
-  // 2. Tier-1 Fast Path: Send to active Cloud/Local Hub (Render 24/7 with GITHUB_TOKEN or Local SSE Tunnel)
-  let githubSynced = false;
-  const targetHub = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
   try {
-    const controller = new AbortController();
-    const tid = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`${targetHub}/api/control`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ relay: name, state: Boolean(state) })
-    });
-    clearTimeout(tid);
-    if (res.ok) {
-      const json = await res.json();
-      githubSynced = Boolean(json && json.githubSynced);
-      if (githubSynced) {
-        showPowerToast(`⚡ สั่ง ${name.toUpperCase()} ${state ? 'เปิด' : 'ปิด'} สำเร็จ!`, 'success');
+    // 2. Tier-1 Fast Path: Send to active Cloud/Local Hub (Render 24/7 with GITHUB_TOKEN or Local SSE Tunnel)
+    let githubSynced = false;
+    const targetHub = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    try {
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(`${targetHub}/api/control`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ relay: name, state: Boolean(state) })
+      });
+      clearTimeout(tid);
+      if (res.ok) {
+        const json = await res.json();
+        githubSynced = Boolean(json && json.githubSynced);
+        if (githubSynced) {
+          showPowerToast(`⚡ สั่ง ${name.toUpperCase()} ${state ? 'เปิด' : 'ปิด'} สำเร็จ!`, 'success');
+        }
+      }
+    } catch (err) {
+      console.warn('[Power Control] Hub unreachable, falling back to Direct GitHub:', err.message);
+      if (targetHub !== '' && targetHub !== CLOUD_API_ORIGIN) {
+        saveCachedHubUrl('');
+        activeApiOrigin = null;
       }
     }
-  } catch (err) {
-    console.warn('[Power Control] Hub unreachable, falling back to Direct GitHub:', err.message);
-    if (targetHub !== '' && targetHub !== CLOUD_API_ORIGIN) {
-      saveCachedHubUrl('');
-      activeApiOrigin = null;
-    }
-  }
 
-  // 3. Tier-2 Fallback: Direct GitHub Cloud API (backup if Render is cold-starting)
-  if (!githubSynced) {
-    showPowerToast(`⏳ กำลังส่งคำสั่ง ${name.toUpperCase()} ขึ้น GitHub Cloud...`, 'info');
-    const ghRes = await pushDirectGithubCommand(devices, null, 'SmartPowerPWA');
-    if (ghRes && ghRes.ok) {
-      showPowerToast(`✅ สั่ง ${name.toUpperCase()} ${state ? 'เปิด' : 'ปิด'} ขึ้น GitHub สำเร็จ!`, 'success');
-    } else {
-      showPowerToast(`⚠️ ${(ghRes && ghRes.error) || 'ส่งคำสั่งไม่สำเร็จ'}`, 'error');
+    // 3. Tier-2 Fallback: Direct GitHub Cloud API (backup if Render is cold-starting)
+    if (!githubSynced) {
+      showPowerToast(`⏳ กำลังส่งคำสั่ง ${name.toUpperCase()} ขึ้น GitHub Cloud...`, 'info');
+      const ghRes = await pushDirectGithubCommand(devices, null, 'SmartPowerPWA');
+      if (ghRes && ghRes.ok) {
+        showPowerToast(`✅ สั่ง ${name.toUpperCase()} ${state ? 'เปิด' : 'ปิด'} ขึ้น GitHub สำเร็จ!`, 'success');
+      } else {
+        showPowerToast(`⚠️ ${(ghRes && ghRes.error) || 'ส่งคำสั่งไม่สำเร็จ'}`, 'error');
+      }
     }
+  } finally {
+    if (pill) pill.classList.remove('pending');
   }
 };
 
 window.emergencyCutOffAll = async function() {
-  if (!confirm('ยืนยันปิดโหลดไฟฟ้าทั้ง 4 ช่องฉุกเฉินทันที?')) return;
+  const ok = window.AppUI
+    ? await AppUI.confirm({
+        title: '🛑 ตัดโหลดฉุกเฉินทั้งหมด',
+        message: 'ยืนยันปิดโหลดไฟฟ้า Relay 1–4 ทุกช่องทันทีหรือไม่?',
+        confirmText: 'ปิดทั้งหมดทันที',
+        cancelText: 'ยกเลิก',
+        danger: true
+      })
+    : true;
+  if (!ok) return;
   const hold = Date.now() + 5000;
   ['relay1', 'relay2', 'relay3', 'relay4'].forEach(k => {
     relayHoldUntil[k] = hold;
@@ -839,10 +867,6 @@ window.emergencyCutOffAll = async function() {
       playSound: true
     });
   }
-};
-
-window.saveControlSettings = function() {
-  alert('บันทึกและซิงค์สถานะการควบคุมเรียบร้อยแล้ว ✅');
 };
 
 // --- SCREEN 3: SMOOTH MONOTONE SPLINE CHARTS (PROPORTIONAL, ZERO-CLIP, ZERO FLOATING DOTS) ---
@@ -1188,6 +1212,19 @@ function renderSingleSplineChart({
     areaEl.setAttribute('d', `${linePath} L ${drawnPts[drawnPts.length - 1].x.toFixed(1)} ${yBotLine} L ${drawnPts[0].x.toFixed(1)} ${yBotLine} Z`);
   }
 
+  // Save drawnPts for interactive touch/mouse crosshair scrubbing
+  const capMetric = metricType === 'voltage' ? 'Voltage'
+    : (metricType === 'current' ? 'Current' : (metricType === 'energy' ? 'Energy' : 'Power'));
+  chartDrawnPtsMap[metricType] = {
+    pts: drawnPts,
+    badgeId,
+    badgeClass,
+    unit,
+    decimals,
+    crosshairId: `crosshair${capMetric}`,
+    hoverDotId: `hoverDot${capMetric}`
+  };
+
   // วาดจุดกลมจาก drawnPts (ชุดพิกัดเดียวกับเส้นกราฟ 100% — ไม่มีวันเกิดจุดลอยหลุดจากเส้น!) เว้นระยะห่างตามพิกเซลจริง (>= 32px) และเน้นจุดขวาสุดเสมอ
   if (pointsEl && drawnPts.length > 0) {
     const picked = [];
@@ -1317,6 +1354,7 @@ window.renderAllEsp32Charts = function(history, isOnline, telemetry = {}) {
     series: list.map(h => ({ time: h.time, val: h.energy })),
     unit: 'kWh', currentVal: safeTelemetry.energy, isOnline, badgeClass: 'energy', metricType: 'energy', decimals: 3
   });
+  updateGraphKpis(list, safeTelemetry, isOnline);
 };
 
 function mergeHistoryPoints(existing, incoming) {
@@ -1659,11 +1697,24 @@ function updateEsp32UI(data, opts = {}) {
       const pf = Number(t.pf || 0);
       const loadPct = Math.min(100, Math.round((w / maxPower) * 100));
 
+      const billing = FarmStorage.getBilling();
+      const cycleKwh = Math.max(0, kwh - Number(billing.baselineKwh || 0));
+      const cycleCost = calculateElectricityCost(cycleKwh, billing);
+
       if (heroPowerEl) heroPowerEl.innerHTML = `${w.toFixed(1)} <small>W</small>`;
-      if (heroCostEl) heroCostEl.textContent = `฿${(kwh * tariff).toFixed(2)}`;
+      if (heroCostEl) heroCostEl.textContent = `฿${cycleCost.toFixed(2)}`;
+      const costLblEl = document.getElementById('heroEstCostLabel');
+      if (costLblEl) costLblEl.textContent = billing.mode === 'pea' ? 'ค่าไฟรอบบิลนี้ (PEA)' : 'ค่าไฟรอบบิลนี้';
       if (heroFillEl) heroFillEl.style.width = `${loadPct}%`;
       if (heroPctEl) heroPctEl.textContent = `โหลดใช้งาน: ${loadPct}% ของพิกัด ${maxPower} W`;
-      if (heroTariffEl) heroTariffEl.textContent = `อัตรา ${tariff.toFixed(2)} ฿/หน่วย`;
+      if (heroTariffEl) heroTariffEl.textContent = billing.mode === 'pea'
+        ? `PEA + Ft ${Number(billing.ftRate || 0.3972).toFixed(2)}`
+        : `อัตรา ${Number(billing.tariffRate || tariff).toFixed(2)} ฿/หน่วย`;
+
+      lastTelemetryUpdatedAt = Date.now() - Math.max(0, Number(data.secondsAgo || 0)) * 1000;
+      lastTelemetryRssi = data.device?.rssi ?? t.rssi ?? null;
+      updateFreshnessBar();
+      updateHeroBillingSub(kwh, billing);
 
       if (elVolt) elVolt.textContent = `${v.toFixed(1)} V`;
       if (elCurr) elCurr.textContent = `${a.toFixed(3)} A`;
@@ -1762,6 +1813,32 @@ function updateEsp32UI(data, opts = {}) {
     lvglBadge.textContent = dispOnline ? 'ออนไลน์' : 'รอเชื่อมต่อ';
   }
 
+  // Sync server-managed schedules, timers, billing, safety, quietHours from /api/status or SSE
+  if (Array.isArray(data.schedules)) {
+    schedules = data.schedules;
+    FarmStorage.setSchedules(schedules);
+    renderScheduleList();
+    updateAutoSummaryCard();
+  }
+  if (data.timers && typeof data.timers === 'object') {
+    activeTimersMap = data.timers;
+    FarmStorage.setTimers(activeTimersMap);
+    renderCountdownBadges();
+    updateAutoSummaryCard();
+  }
+  if (data.billing && typeof data.billing === 'object') {
+    FarmStorage.setBilling(data.billing);
+    initBillingUI();
+  }
+  if (data.safety && typeof data.safety === 'object') {
+    FarmStorage.setSafety(data.safety);
+    initSafetyUI();
+  }
+  if (data.quietHours && typeof data.quietHours === 'object') {
+    FarmStorage.setQuietHours(data.quietHours);
+    initQuietHoursUI();
+  }
+
   // Non-destructive history merge: never wipe cached/in-memory history when Render restarts with []
   const prevHist = (window.latestEsp32Data && Array.isArray(window.latestEsp32Data.history) && window.latestEsp32Data.history.length > 0)
     ? window.latestEsp32Data.history
@@ -1793,41 +1870,410 @@ function startEsp32Polling() {
   reschedulePolling();
 }
 
-// --- AUTHENTICATION ---
-function initAuth() {
-  const isLoggedIn = localStorage.getItem('iot_webapp_logged_in') === 'true';
-  const loginScreen = document.getElementById('appLoginScreen');
-  if (loginScreen) loginScreen.classList.toggle('login-hidden', isLoggedIn);
+// --- OPTIONAL 4-DIGIT PIN LOCK (Zero-Friction by Default) ---
+function initPinLock() {
+  const hash = FarmStorage.getAppPinHash ? FarmStorage.getAppPinHash() : '';
+  const screen = document.getElementById('appPinLockScreen');
+  if (!screen) return;
+  if (hash && sessionStorage.getItem('smartpower_pin_unlocked') !== 'true') {
+    pinBuffer = '';
+    updatePinDotsUI();
+    screen.style.display = 'flex';
+  } else {
+    screen.style.display = 'none';
+  }
 }
 
-window.handleLoginSubmit = function(e) {
-  if (e) e.preventDefault();
-  localStorage.setItem('iot_webapp_logged_in', 'true');
-  const loginScreen = document.getElementById('appLoginScreen');
-  if (loginScreen) loginScreen.classList.add('login-hidden');
-};
+function updatePinDotsUI() {
+  const dots = document.querySelectorAll('#pinLockDots .pin-dot');
+  dots.forEach((d, idx) => d.classList.toggle('filled', idx < pinBuffer.length));
+}
 
-window.quickGuestLogin = function() { handleLoginSubmit(null); };
+window.handlePinKey = async function(key) {
+  const errEl = document.getElementById('pinLockErrorText');
+  if (key === 'clear') {
+    pinBuffer = '';
+    updatePinDotsUI();
+    if (errEl) errEl.textContent = 'ปลดล็อก Smart Power IoT';
+    return;
+  }
+  if (key === 'back') {
+    pinBuffer = pinBuffer.slice(0, -1);
+    updatePinDotsUI();
+    return;
+  }
+  if (pinBuffer.length >= 4) return;
+  pinBuffer += String(key);
+  updatePinDotsUI();
 
-window.handleLogout = function() {
-  if (confirm('คุณต้องการออกจากระบบ Smart Power IoT ใช่หรือไม่?')) {
-    localStorage.removeItem('iot_webapp_logged_in');
-    const loginScreen = document.getElementById('appLoginScreen');
-    if (loginScreen) loginScreen.classList.remove('login-hidden');
-    showSettingsView('settings-main');
+  if (pinBuffer.length === 4) {
+    const savedHash = FarmStorage.getAppPinHash();
+    const enteredHash = await FarmStorage.hashPin(pinBuffer);
+    if (enteredHash === savedHash) {
+      sessionStorage.setItem('smartpower_pin_unlocked', 'true');
+      const screen = document.getElementById('appPinLockScreen');
+      if (screen) screen.style.display = 'none';
+      pinBuffer = '';
+      updatePinDotsUI();
+    } else {
+      if (errEl) errEl.textContent = '⚠️ รหัส PIN ไม่ถูกต้อง ลองใหม่อีกครั้ง';
+      pinBuffer = '';
+      setTimeout(updatePinDotsUI, 250);
+    }
   }
 };
 
-window.togglePasswordVisibility = function() {
-  const input = document.getElementById('loginPassword');
-  const eyeOpen = document.getElementById('eyeIconOpen');
-  const eyeClosed = document.getElementById('eyeIconClosed');
-  if (!input) return;
-  const isPass = input.type === 'password';
-  input.type = isPass ? 'text' : 'password';
-  if (eyeOpen) eyeOpen.style.display = isPass ? 'none' : 'block';
-  if (eyeClosed) eyeClosed.style.display = isPass ? 'block' : 'none';
+function initPinStatusLabel() {
+  const el = document.getElementById('labelPinLock');
+  if (!el) return;
+  const hasPin = Boolean(FarmStorage.getAppPinHash && FarmStorage.getAppPinHash());
+  el.textContent = hasPin ? '🟢 เปิดใช้งาน (ล็อกด้วย PIN 4 หลัก)' : 'ปิดใช้งาน (เข้าดูแดชบอร์ดทันที)';
+}
+
+window.openPinSetupModal = function() {
+  const modal = document.getElementById('pinSetupModal');
+  const input = document.getElementById('pinSetupInput');
+  if (input) input.value = '';
+  if (modal) modal.style.display = 'flex';
 };
+
+window.closePinSetupModal = function() {
+  const modal = document.getElementById('pinSetupModal');
+  if (modal) modal.style.display = 'none';
+};
+
+window.handleSaveAppPin = async function() {
+  const input = document.getElementById('pinSetupInput');
+  const pin = (input ? input.value : '').trim();
+  if (!/^\d{4}$/.test(pin)) {
+    showPowerToast('⚠️ กรุณากรอกรหัส PIN เป็นตัวเลข 4 หลัก', 'error');
+    return;
+  }
+  const hash = await FarmStorage.hashPin(pin);
+  FarmStorage.setAppPinHash(hash);
+  sessionStorage.setItem('smartpower_pin_unlocked', 'true');
+  initPinStatusLabel();
+  closePinSetupModal();
+  showPowerToast('🔒 ตั้งค่ารหัส PIN 4 หลักเรียบร้อยแล้ว', 'success');
+};
+
+window.handleDisableAppPin = function() {
+  FarmStorage.setAppPinHash('');
+  sessionStorage.removeItem('smartpower_pin_unlocked');
+  initPinStatusLabel();
+  closePinSetupModal();
+  showPowerToast('🔓 ปิดการล็อกด้วย PIN แล้ว', 'info');
+};
+
+// --- LIVE FRESHNESS BAR & MANUAL REFRESH ---
+function updateFreshnessBar() {
+  const el = document.getElementById('heroFreshnessText');
+  if (!el) return;
+  if (!lastTelemetryUpdatedAt) {
+    el.textContent = esp32Online ? 'กำลังรับข้อมูลสด...' : 'รอสัญญาณจากบอร์ด ESP32...';
+    return;
+  }
+  const sec = Math.max(0, Math.round((Date.now() - lastTelemetryUpdatedAt) / 1000));
+  const ageTxt = sec < 5 ? 'เมื่อสักครู่' : (sec < 60 ? `${sec} วิที่แล้ว` : `${Math.floor(sec / 60)} นาทีที่แล้ว`);
+  const rssiTxt = (lastTelemetryRssi !== null && lastTelemetryRssi !== undefined) ? ` • Wi-Fi ${lastTelemetryRssi} dBm` : '';
+  const sseTxt = sseConnected ? ' • ⚡ Live' : '';
+  el.textContent = `อัปเดตเมื่อ ${ageTxt}${rssiTxt}${sseTxt}`;
+}
+
+window.manualRefreshHome = async function() {
+  const btn = document.getElementById('btnHomeRefresh');
+  if (btn) btn.classList.add('spinning');
+  try {
+    await fetchEsp32Telemetry();
+    await fetchHistoryForRange(currentChartRange, true);
+    showPowerToast('🔄 อัปเดตข้อมูลล่าสุดแล้ว', 'success', { duration: 1800 });
+  } finally {
+    if (btn) setTimeout(() => btn.classList.remove('spinning'), 350);
+  }
+};
+
+// --- SMART BILLING CALCULATOR (Flat Rate + Thai PEA/MEA Tiered + Ft + 7% VAT) ---
+function calculateElectricityCost(kwh, billing) {
+  const units = Math.max(0, Number(kwh) || 0);
+  const cfg = billing || FarmStorage.getBilling();
+  if (cfg.mode !== 'pea') {
+    return units * Number(cfg.tariffRate || 4.20);
+  }
+  // Thai PEA/MEA Residential Type 1.1.2 (>150 units tiered structure) + Service Fee + Ft + 7% VAT
+  let base = 0;
+  if (units <= 150) {
+    base = units * 3.2484;
+  } else if (units <= 400) {
+    base = 150 * 3.2484 + (units - 150) * 4.2218;
+  } else {
+    base = 150 * 3.2484 + 250 * 4.2218 + (units - 400) * 4.4217;
+  }
+  const serviceFee = units > 0 ? 24.62 : 0;
+  const ft = units * Number(cfg.ftRate ?? 0.3972);
+  return (base + serviceFee + ft) * 1.07;
+}
+
+function updateHeroBillingSub(currentTotalKwh, billing) {
+  const el = document.getElementById('heroBillingSub');
+  if (!el) return;
+  const hist = (window.latestEsp32Data && Array.isArray(window.latestEsp32Data.history)) ? window.latestEsp32Data.history : [];
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const dayPts = hist.filter(h => h && Number(h.time) >= startOfDay.getTime() && Number(h.energy) > 0);
+  let todayKwh = 0;
+  if (dayPts.length > 0 && currentTotalKwh >= dayPts[0].energy) {
+    todayKwh = Math.max(0, currentTotalKwh - Number(dayPts[0].energy));
+  }
+  const now = new Date();
+  const hoursPassed = Math.max(1, now.getHours() + now.getMinutes() / 60);
+  const estDailyKwh = todayKwh > 0 ? (todayKwh / hoursPassed) * 24 : 0;
+  const estMonthlyCost = estDailyKwh > 0 ? calculateElectricityCost(estDailyKwh * 30, billing) : 0;
+
+  const todayTxt = `วันนี้ ${todayKwh.toFixed(2)} kWh`;
+  const monthTxt = estMonthlyCost > 0 ? `คาดการณ์เดือนนี้ ~฿${estMonthlyCost.toFixed(0)}` : 'คาดการณ์เดือนนี้ --';
+  el.textContent = `${todayTxt} • ${monthTxt}`;
+}
+
+function initBillingUI() {
+  const b = FarmStorage.getBilling();
+  const el = document.getElementById('labelBillingSummary');
+  if (el) {
+    const modeTxt = b.mode === 'pea' ? `PEA/MEA + Ft ${Number(b.ftRate || 0.3972).toFixed(2)}` : `Flat ${Number(b.tariffRate || 4.20).toFixed(2)} ฿/หน่วย`;
+    el.textContent = `${modeTxt} • ตัดรอบวันที่ ${b.billingDay || 1}`;
+  }
+}
+
+window.openBillingModal = function() {
+  const b = FarmStorage.getBilling();
+  const modal = document.getElementById('billingModal');
+  if (!modal) return;
+  const modeSel = document.getElementById('billingModeSelect');
+  const tariffIn = document.getElementById('billingTariffInput');
+  const ftIn = document.getElementById('billingFtInput');
+  const dayIn = document.getElementById('billingDayInput');
+  const baseInfo = document.getElementById('billingBaselineInfo');
+  if (modeSel) modeSel.value = b.mode || 'flat';
+  if (tariffIn) tariffIn.value = Number(b.tariffRate || 4.20).toFixed(2);
+  if (ftIn) ftIn.value = Number(b.ftRate ?? 0.3972);
+  if (dayIn) dayIn.value = Number(b.billingDay || 1);
+  if (baseInfo) baseInfo.textContent = `จุดตั้งต้นรอบบิลปัจจุบัน: ${Number(b.baselineKwh || 0).toFixed(3)} kWh`;
+  modal.style.display = 'flex';
+};
+
+window.closeBillingModal = function() {
+  const modal = document.getElementById('billingModal');
+  if (modal) modal.style.display = 'none';
+};
+
+window.handleResetBillingCycle = async function() {
+  const curKwh = Number(window.latestEsp32Data?.telemetry?.energy || 0);
+  const ok = window.AppUI
+    ? await AppUI.confirm({
+        title: '🔄 เริ่มรอบบิลใหม่',
+        message: `บันทึกค่ามิเตอร์ปัจจุบัน (${curKwh.toFixed(3)} kWh) เป็นจุดตั้งต้นรอบบิลใหม่ใช่หรือไม่? (ไม่ลบค่าสะสมในมิเตอร์ PZEM)`,
+        confirmText: 'เริ่มรอบบิลใหม่'
+      })
+    : true;
+  if (!ok) return;
+
+  const updated = FarmStorage.setBilling({ baselineKwh: curKwh, baselineSetAt: Date.now() });
+  const baseInfo = document.getElementById('billingBaselineInfo');
+  if (baseInfo) baseInfo.textContent = `จุดตั้งต้นรอบบิลปัจจุบัน: ${curKwh.toFixed(3)} kWh`;
+  initBillingUI();
+  showPowerToast(`✅ ตั้งจุดตั้งต้นรอบบิลใหม่ที่ ${curKwh.toFixed(3)} kWh แล้ว`, 'success');
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/billing`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated)
+    });
+  } catch (_) {}
+};
+
+window.handleSaveBilling = async function(e) {
+  e.preventDefault();
+  const mode = document.getElementById('billingModeSelect')?.value === 'pea' ? 'pea' : 'flat';
+  const tariffRate = parseFloat(document.getElementById('billingTariffInput')?.value);
+  const ftRate = parseFloat(document.getElementById('billingFtInput')?.value);
+  const billingDay = parseInt(document.getElementById('billingDayInput')?.value, 10);
+
+  if (!Number.isFinite(tariffRate) || tariffRate <= 0) {
+    showPowerToast('⚠️ กรุณากรอกอัตราค่าไฟที่มากกว่า 0', 'error');
+    return;
+  }
+  const safeDay = (Number.isFinite(billingDay) && billingDay >= 1 && billingDay <= 28) ? billingDay : 1;
+  const updated = FarmStorage.setBilling({
+    mode,
+    tariffRate,
+    ftRate: Number.isFinite(ftRate) ? ftRate : 0.3972,
+    billingDay: safeDay
+  });
+  initBillingUI();
+  closeBillingModal();
+  showPowerToast('✅ บันทึกการตั้งค่าคิดค่าไฟแล้ว', 'success');
+  if (window.latestEsp32Data) updateEsp32UI(window.latestEsp32Data, { fromSSE: true });
+
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/billing`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated)
+    });
+  } catch (_) {}
+};
+
+// --- GRAPH KPI SUMMARY STRIP + CROSSHAIR SCRUBBING + CSV EXPORT ---
+function updateGraphKpis(sanitizedList, telemetry, isOnline) {
+  const kwhEl = document.getElementById('graphKpiKwh');
+  const costEl = document.getElementById('graphKpiCost');
+  const avgPeakEl = document.getElementById('graphKpiAvgPeak');
+  if (!kwhEl && !costEl && !avgPeakEl) return;
+
+  const now = Date.now();
+  const winMs = currentChartRange === '30d'
+    ? 30 * 24 * 3600 * 1000
+    : (currentChartRange === '7d' ? 7 * 24 * 3600 * 1000 : 24 * 3600 * 1000);
+  const inRange = (Array.isArray(sanitizedList) ? sanitizedList : []).filter(h => Number(h.time) >= now - winMs);
+
+  const energyPts = inRange.map(h => Number(h.energy || 0)).filter(v => Number.isFinite(v) && v > 0);
+  if (isOnline && telemetry && Number(telemetry.energy) > 0) energyPts.push(Number(telemetry.energy));
+  const deltaKwh = energyPts.length >= 2 ? Math.max(0, energyPts[energyPts.length - 1] - energyPts[0]) : 0;
+
+  const powerPts = inRange.map(h => Number(h.power || 0)).filter(v => Number.isFinite(v) && v >= 0);
+  if (isOnline && telemetry && Number.isFinite(Number(telemetry.power))) powerPts.push(Number(telemetry.power));
+  const peakW = powerPts.length > 0 ? Math.max(...powerPts) : 0;
+  const avgW = powerPts.length > 0 ? (powerPts.reduce((s, v) => s + v, 0) / powerPts.length) : 0;
+
+  const cost = calculateElectricityCost(deltaKwh, FarmStorage.getBilling());
+  if (kwhEl) kwhEl.textContent = `${deltaKwh.toFixed(2)} kWh`;
+  if (costEl) costEl.textContent = `฿${cost.toFixed(2)}`;
+  if (avgPeakEl) avgPeakEl.textContent = `${avgW.toFixed(0)} / ${peakW.toFixed(0)} W`;
+}
+
+function initChartScrubbing() {
+  const chartDefs = [
+    { svgId: 'svgChartPower', key: 'power' },
+    { svgId: 'svgChartVoltage', key: 'voltage' },
+    { svgId: 'svgChartCurrent', key: 'current' },
+    { svgId: 'svgChartEnergy', key: 'energy' }
+  ];
+
+  chartDefs.forEach(({ svgId, key }) => {
+    const svg = document.getElementById(svgId);
+    if (!svg || svg.dataset.scrubBound) return;
+    svg.dataset.scrubBound = '1';
+
+    const updateScrub = (clientX) => {
+      const meta = chartDrawnPtsMap[key];
+      if (!meta || !Array.isArray(meta.pts) || meta.pts.length === 0) return;
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const svgX = ((clientX - rect.left) / rect.width) * 360;
+
+      let nearest = meta.pts[0];
+      let bestDist = Math.abs(meta.pts[0].x - svgX);
+      for (let i = 1; i < meta.pts.length; i++) {
+        const d = Math.abs(meta.pts[i].x - svgX);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = meta.pts[i];
+        }
+      }
+
+      const ch = document.getElementById(meta.crosshairId);
+      const hd = document.getElementById(meta.hoverDotId);
+      if (ch) {
+        ch.setAttribute('x1', nearest.x.toFixed(1));
+        ch.setAttribute('x2', nearest.x.toFixed(1));
+        ch.style.display = 'block';
+      }
+      if (hd) {
+        hd.setAttribute('cx', nearest.x.toFixed(1));
+        hd.setAttribute('cy', nearest.y.toFixed(1));
+        hd.style.display = 'block';
+      }
+
+      const d = new Date(nearest.item.time);
+      const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const dateStr = currentChartRange === '24h'
+        ? hm
+        : `${d.getDate()} ${THAI_MONTHS_SHORT[d.getMonth()]} ${hm}`;
+      selectChartPoint(meta.badgeId, meta.badgeClass, dateStr, Number(nearest.item.val).toFixed(meta.decimals), meta.unit);
+    };
+
+    const clearScrub = () => {
+      const meta = chartDrawnPtsMap[key];
+      if (!meta) return;
+      const ch = document.getElementById(meta.crosshairId);
+      const hd = document.getElementById(meta.hoverDotId);
+      if (ch) ch.style.display = 'none';
+      if (hd) hd.style.display = 'none';
+    };
+
+    let dragging = false;
+    svg.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      updateScrub(e.clientX);
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (dragging || e.pointerType === 'mouse') {
+        updateScrub(e.clientX);
+      }
+    });
+    svg.addEventListener('pointerup', () => { dragging = false; });
+    svg.addEventListener('pointercancel', () => { dragging = false; clearScrub(); });
+    svg.addEventListener('pointerleave', () => { dragging = false; clearScrub(); });
+  });
+}
+
+window.downloadGraphCsv = async function() {
+  const range = currentChartRange || '24h';
+  const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+  const csvUrl = `${base}/api/export/csv?range=${encodeURIComponent(range)}`;
+  try {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(csvUrl, { signal: controller.signal });
+    clearTimeout(tid);
+    if (res.ok) {
+      const blob = await res.blob();
+      triggerBlobDownload(blob, `smart-power-${range}-${new Date().toISOString().slice(0, 10)}.csv`);
+      showPowerToast(`📥 ดาวน์โหลด CSV (${range}) เรียบร้อยแล้ว`, 'success');
+      return;
+    }
+  } catch (_) {}
+
+  // Client-side CSV fallback from cached history
+  const hist = (window.latestEsp32Data && Array.isArray(window.latestEsp32Data.history)) ? window.latestEsp32Data.history : [];
+  if (hist.length === 0) {
+    showPowerToast('⚠️ ยังไม่มีข้อมูลสำหรับส่งออก CSV', 'error');
+    return;
+  }
+  const now = Date.now();
+  const winMs = range === '30d' ? 30 * 86400000 : (range === '7d' ? 7 * 86400000 : 86400000);
+  const rows = hist.filter(h => Number(h.time) >= now - winMs);
+  const lines = ['Timestamp,Voltage(V),Current(A),Power(W),Energy(kWh),Frequency(Hz),PF'];
+  rows.forEach(h => {
+    lines.push(`${new Date(h.time).toISOString()},${h.voltage ?? 0},${h.current ?? 0},${h.power ?? 0},${h.energy ?? 0},${h.frequency ?? 0},${h.pf ?? 0}`);
+  });
+  triggerBlobDownload(new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }), `smart-power-${range}.csv`);
+  showPowerToast(`📥 ส่งออก CSV จากแคช (${rows.length} แถว)`, 'success');
+};
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 300);
+}
 
 // --- SETTINGS SUB-VIEWS ---
 window.showSettingsView = function(viewName) {
@@ -1839,33 +2285,47 @@ window.showSettingsView = function(viewName) {
   if (viewName === 'profile') runSystemDiagnostics();
 };
 
-// --- SCHEDULE MANAGER (Persisted in localStorage) ---
-const STORAGE_SCHEDULES_KEY = 'smartpower_schedules_v1';
-const DEFAULT_SCHEDULES = [
-  { id: 1, category: 'relay1', time: '08:00 - 17:00', days: 'ทุกวัน', active: true },
-  { id: 2, category: 'relay2', time: '18:00 - 23:00', days: 'ทุกวัน', active: true },
-  { id: 3, category: 'relay3', time: '18:00 - 06:00', days: 'ทุกวัน', active: true }
-];
-
-function loadSavedSchedules() {
-  try {
-    const raw = localStorage.getItem(STORAGE_SCHEDULES_KEY);
-    if (!raw) return [...DEFAULT_SCHEDULES];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [...DEFAULT_SCHEDULES];
-  } catch (_) {
-    return [...DEFAULT_SCHEDULES];
-  }
+// --- AUTO-MODE SUMMARY & AUTO-SAFETY OVERLOAD CUTOFF ---
+function updateAutoSummaryCard() {
+  const schedEl = document.getElementById('autoScheduleCount');
+  const timerEl = document.getElementById('autoTimerCount');
+  const activeSchedCount = (Array.isArray(schedules) ? schedules : []).filter(s => s && s.active).length;
+  const now = Date.now();
+  const activeTimerCount = Object.values(activeTimersMap || {}).filter(t => t && Number(t.executeAt) > now).length;
+  if (schedEl) schedEl.textContent = String(activeSchedCount);
+  if (timerEl) timerEl.textContent = String(activeTimerCount);
 }
 
-function saveSchedulesToStorage(list) {
+function initSafetyUI() {
+  const s = FarmStorage.getSafety();
+  const sw = document.getElementById('switchAutoSafetyCutoff');
+  if (sw) sw.checked = Boolean(s.autoCutoffEnabled);
+}
+
+window.toggleAutoSafetyCutoff = async function(enabled) {
+  const updated = FarmStorage.setSafety({ autoCutoffEnabled: Boolean(enabled) });
+  showPowerToast(enabled ? '🛡️ เปิดระบบตัดโหลดอัตโนมัติเมื่อไฟเกิน (30 วิ)' : '⚪ ปิดระบบตัดโหลดอัตโนมัติแล้ว', 'info');
   try {
-    localStorage.setItem(STORAGE_SCHEDULES_KEY, JSON.stringify(list));
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/safety`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated)
+    });
   } catch (_) {}
-}
+};
 
+// --- SERVER-SYNCED SCHEDULE MANAGER (24/7 Cloud Engine) ---
 let activeScheduleCategory = 'relay1';
-let schedules = loadSavedSchedules();
+let schedules = FarmStorage.getSchedules ? FarmStorage.getSchedules() : [];
+
+function formatScheduleDays(daysArr) {
+  if (!Array.isArray(daysArr) || daysArr.length === 0 || daysArr.length === 7) return 'ทุกวัน';
+  const sorted = [...new Set(daysArr.map(Number))].sort((a, b) => a - b);
+  if (sorted.join(',') === '1,2,3,4,5') return 'จ.–ศ.';
+  if (sorted.join(',') === '0,6') return 'ส.–อา.';
+  return sorted.map(d => THAI_DAYS_SHORT[d] || '').filter(Boolean).join(', ');
+}
 
 window.selectScheduleCategory = function(cat) {
   activeScheduleCategory = cat;
@@ -1878,51 +2338,79 @@ window.selectScheduleCategory = function(cat) {
 function renderScheduleList() {
   const container = document.getElementById('scheduleListContainer');
   if (!container) return;
-  const filtered = schedules.filter(s => s.category === activeScheduleCategory);
+  const filtered = (Array.isArray(schedules) ? schedules : []).filter(s => (s.relay || s.category) === activeScheduleCategory);
   if (filtered.length === 0) {
     container.innerHTML = `<div style="text-align:center;padding:30px;color:var(--text-muted);">ยังไม่มีตารางเวลาสำหรับช่องนี้</div>`;
     return;
   }
-  container.innerHTML = filtered.map(item => `
-    <div class="schedule-item-card">
-      <div class="schedule-item-left">
-        <div>
-          <div class="schedule-time-range">${item.time}</div>
-          <div class="schedule-days-text">${item.days}</div>
+  container.innerHTML = filtered.map(item => {
+    const timeStr = item.startTime && item.endTime ? `${item.startTime} - ${item.endTime}` : (item.time || '--:--');
+    const daysStr = Array.isArray(item.days) ? formatScheduleDays(item.days) : (item.days || 'ทุกวัน');
+    const safeId = escHtml(String(item.id));
+    return `
+      <div class="schedule-item-card">
+        <div class="schedule-item-left" onclick="openEditScheduleModal('${safeId}')" style="cursor:pointer;">
+          <div>
+            <div class="schedule-time-range">${escHtml(timeStr)} <small style="opacity:0.55;">✏️</small></div>
+            <div class="schedule-days-text">${escHtml(daysStr)}</div>
+          </div>
+        </div>
+        <div class="schedule-item-right" style="display:flex;align-items:center;gap:10px;">
+          <label class="switch">
+            <input type="checkbox" ${item.active ? 'checked' : ''} onchange="toggleScheduleActive('${safeId}', this.checked)">
+            <span class="slider"></span>
+          </label>
+          <button type="button" class="notif-delete-btn" onclick="deleteScheduleItem('${safeId}')" title="ลบตารางเวลา">ลบ</button>
         </div>
       </div>
-      <div class="schedule-item-right" style="display:flex;align-items:center;gap:10px;">
-        <label class="switch">
-          <input type="checkbox" ${item.active ? 'checked' : ''} onchange="toggleScheduleActive(${item.id}, this.checked)">
-          <span class="slider"></span>
-        </label>
-        <button type="button" class="notif-delete-btn" onclick="deleteScheduleItem(${item.id})" title="ลบตารางเวลา">ลบ</button>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
-window.toggleScheduleActive = function(id, isActive) {
-  const item = schedules.find(s => s.id === id);
-  if (item) {
-    item.active = isActive;
-    saveSchedulesToStorage(schedules);
-  }
+window.toggleScheduleWeekday = function(btn) {
+  if (btn) btn.classList.toggle('active');
 };
 
-window.deleteScheduleItem = function(id) {
-  schedules = schedules.filter(s => s.id !== id);
-  saveSchedulesToStorage(schedules);
-  renderScheduleList();
-  showPowerToast('ลบตารางเวลาแล้ว', 'info');
+window.applyScheduleDayPreset = function(preset) {
+  const pills = document.querySelectorAll('#scheduleWeekdayPills .weekday-pill');
+  pills.forEach(p => {
+    const d = Number(p.getAttribute('data-day'));
+    if (preset === 'all') p.classList.add('active');
+    else if (preset === 'weekdays') p.classList.toggle('active', d >= 1 && d <= 5);
+    else if (preset === 'weekends') p.classList.toggle('active', d === 0 || d === 6);
+  });
 };
 
 window.openAddScheduleModal = function() {
   const modal = document.getElementById('scheduleModal');
-  if (modal) {
-    document.getElementById('scheduleCategory').value = activeScheduleCategory;
-    modal.style.display = 'flex';
-  }
+  if (!modal) return;
+  document.getElementById('scheduleModalTitle').textContent = 'เพิ่มตารางเวลาอัตโนมัติ';
+  document.getElementById('scheduleEditId').value = '';
+  document.getElementById('scheduleCategory').value = activeScheduleCategory;
+  document.getElementById('scheduleStartTime').value = '08:00';
+  document.getElementById('scheduleEndTime').value = '17:00';
+  applyScheduleDayPreset('all');
+  modal.style.display = 'flex';
+};
+
+window.openEditScheduleModal = function(id) {
+  const item = schedules.find(s => String(s.id) === String(id));
+  if (!item) return;
+  const modal = document.getElementById('scheduleModal');
+  if (!modal) return;
+  document.getElementById('scheduleModalTitle').textContent = 'แก้ไขตารางเวลาอัตโนมัติ';
+  document.getElementById('scheduleEditId').value = String(item.id);
+  document.getElementById('scheduleCategory').value = item.relay || item.category || activeScheduleCategory;
+  const [st, en] = item.startTime && item.endTime
+    ? [item.startTime, item.endTime]
+    : String(item.time || '08:00 - 17:00').split('-').map(x => x.trim());
+  document.getElementById('scheduleStartTime').value = st || '08:00';
+  document.getElementById('scheduleEndTime').value = en || '17:00';
+  const daysSet = new Set(Array.isArray(item.days) ? item.days.map(Number) : [0, 1, 2, 3, 4, 5, 6]);
+  document.querySelectorAll('#scheduleWeekdayPills .weekday-pill').forEach(p => {
+    p.classList.toggle('active', daysSet.has(Number(p.getAttribute('data-day'))));
+  });
+  modal.style.display = 'flex';
 };
 
 window.closeAddScheduleModal = function() {
@@ -1930,32 +2418,326 @@ window.closeAddScheduleModal = function() {
   if (modal) modal.style.display = 'none';
 };
 
-window.handleSaveSchedule = function(e) {
+window.handleSaveSchedule = async function(e) {
   e.preventDefault();
-  const cat = document.getElementById('scheduleCategory').value;
-  const start = document.getElementById('scheduleStartTime').value || '08:00';
-  const end = document.getElementById('scheduleEndTime').value || '17:00';
-  schedules.push({ id: Date.now(), category: cat, time: `${start} - ${end}`, days: 'ทุกวัน', active: true });
-  saveSchedulesToStorage(schedules);
+  const editId = document.getElementById('scheduleEditId')?.value || '';
+  const relay = document.getElementById('scheduleCategory').value;
+  const startTime = document.getElementById('scheduleStartTime').value || '08:00';
+  const endTime = document.getElementById('scheduleEndTime').value || '17:00';
+  const days = Array.from(document.querySelectorAll('#scheduleWeekdayPills .weekday-pill.active'))
+    .map(p => Number(p.getAttribute('data-day')));
+  if (days.length === 0) {
+    showPowerToast('⚠️ กรุณาเลือกอย่างน้อย 1 วันทำงาน', 'error');
+    return;
+  }
+
+  const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+  if (editId) {
+    const idx = schedules.findIndex(s => String(s.id) === String(editId));
+    if (idx !== -1) {
+      schedules[idx] = { ...schedules[idx], relay, startTime, endTime, days };
+    }
+    FarmStorage.setSchedules(schedules);
+    try {
+      const res = await fetch(`${base}/api/schedules/${encodeURIComponent(editId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ relay, startTime, endTime, days })
+      });
+      if (res.ok) {
+        const j = await res.json();
+        if (Array.isArray(j.schedules)) {
+          schedules = j.schedules;
+          FarmStorage.setSchedules(schedules);
+        }
+      }
+    } catch (_) {}
+    showPowerToast('✅ แก้ไขตารางเวลาและซิงค์ขึ้นคลาวด์แล้ว', 'success');
+  } else {
+    const tempId = 'sch_' + Date.now();
+    const newItem = { id: tempId, relay, startTime, endTime, days, active: true };
+    schedules.push(newItem);
+    FarmStorage.setSchedules(schedules);
+    try {
+      const res = await fetch(`${base}/api/schedules`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ relay, startTime, endTime, days, active: true })
+      });
+      if (res.ok) {
+        const j = await res.json();
+        if (Array.isArray(j.schedules)) {
+          schedules = j.schedules;
+          FarmStorage.setSchedules(schedules);
+        }
+      }
+    } catch (_) {}
+    showPowerToast('✅ เพิ่มตารางเวลา 24 ชม. เรียบร้อยแล้ว', 'success');
+  }
+
   closeAddScheduleModal();
-  selectScheduleCategory(cat);
-  showPowerToast('✅ เพิ่มตารางเวลาเรียบร้อยแล้ว', 'success');
+  selectScheduleCategory(relay);
+  updateAutoSummaryCard();
+};
+
+window.toggleScheduleActive = async function(id, isActive) {
+  const item = schedules.find(s => String(s.id) === String(id));
+  if (item) {
+    item.active = Boolean(isActive);
+    FarmStorage.setSchedules(schedules);
+    updateAutoSummaryCard();
+  }
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/schedules/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: Boolean(isActive) })
+    });
+  } catch (_) {}
+};
+
+window.deleteScheduleItem = async function(id) {
+  const ok = window.AppUI
+    ? await AppUI.confirm({ title: 'ลบตารางเวลา', message: 'ยืนยันการลบตารางเวลานี้หรือไม่?', confirmText: 'ลบ', danger: true })
+    : true;
+  if (!ok) return;
+
+  schedules = schedules.filter(s => String(s.id) !== String(id));
+  FarmStorage.setSchedules(schedules);
+  renderScheduleList();
+  updateAutoSummaryCard();
+  showPowerToast('ลบตารางเวลาแล้ว', 'info');
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch (_) {}
+};
+
+// --- COUNTDOWN TIMERS (Server-Synced + 1s Live Ticker) ---
+window.openTimerModal = function(relayKey) {
+  const modal = document.getElementById('timerModal');
+  if (!modal) return;
+  const names = FarmStorage.getRelayNames();
+  const label = names[relayKey] || relayKey.toUpperCase();
+  document.getElementById('timerRelayKey').value = relayKey;
+  document.getElementById('timerModalTitle').textContent = `⏱️ นับถอยหลัง: ${label}`;
+
+  const curDevices = FarmStorage.getDevices();
+  setTimerTargetAction(!curDevices[relayKey]);
+
+  const existing = activeTimersMap[relayKey];
+  const cancelBtn = document.getElementById('btnCancelTimer');
+  if (cancelBtn) cancelBtn.style.display = (existing && existing.executeAt > Date.now()) ? 'block' : 'none';
+  modal.style.display = 'flex';
+};
+
+window.closeTimerModal = function() {
+  const modal = document.getElementById('timerModal');
+  if (modal) modal.style.display = 'none';
+};
+
+window.setTimerTargetAction = function(targetOn) {
+  timerModalTargetState = Boolean(targetOn);
+  document.getElementById('btnTimerActOff')?.classList.toggle('active', !timerModalTargetState);
+  document.getElementById('btnTimerActOn')?.classList.toggle('active', timerModalTargetState);
+};
+
+window.setTimerPresetMinutes = function(mins) {
+  const input = document.getElementById('timerCustomMinutes');
+  if (input) input.value = String(mins);
+};
+
+window.handleStartTimer = async function() {
+  const relay = document.getElementById('timerRelayKey').value;
+  const mins = parseInt(document.getElementById('timerCustomMinutes').value, 10);
+  if (!Number.isFinite(mins) || mins < 1 || mins > 1440) {
+    showPowerToast('⚠️ กรุณาระบุเวลา 1–1440 นาที', 'error');
+    return;
+  }
+  const durationSec = mins * 60;
+  const executeAt = Date.now() + durationSec * 1000;
+  activeTimersMap[relay] = { relay, targetState: timerModalTargetState, executeAt, durationSec, createdAt: Date.now() };
+  FarmStorage.setTimers(activeTimersMap);
+  renderCountdownBadges();
+  updateAutoSummaryCard();
+  closeTimerModal();
+  showPowerToast(`⏱️ ตั้งเวลา${timerModalTargetState ? 'เปิด' : 'ปิด'}ในอีก ${mins} นาทีแล้ว`, 'success');
+
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/timers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relay, targetState: timerModalTargetState, durationSec })
+    });
+  } catch (_) {}
+};
+
+window.handleCancelTimer = async function() {
+  const relay = document.getElementById('timerRelayKey').value;
+  delete activeTimersMap[relay];
+  FarmStorage.setTimers(activeTimersMap);
+  renderCountdownBadges();
+  updateAutoSummaryCard();
+  closeTimerModal();
+  showPowerToast('ยกเลิกตัวนับถอยหลังแล้ว', 'info');
+
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/timers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relay, cancel: true })
+    });
+  } catch (_) {}
+};
+
+function renderCountdownBadges() {
+  const now = Date.now();
+  ['relay1', 'relay2', 'relay3', 'relay4'].forEach(key => {
+    const cap = key.charAt(0).toUpperCase() + key.slice(1);
+    const badge = document.getElementById(`timerBadge${cap}`);
+    if (!badge) return;
+    const t = activeTimersMap[key];
+    if (t && Number(t.executeAt) > now) {
+      const remSec = Math.max(0, Math.ceil((Number(t.executeAt) - now) / 1000));
+      const h = Math.floor(remSec / 3600);
+      const m = Math.floor((remSec % 3600) / 60);
+      const s = remSec % 60;
+      const clock = h > 0
+        ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+        : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      badge.textContent = `⏱️ ${t.targetState ? 'เปิด' : 'ปิด'}ในอีก ${clock}`;
+      badge.style.display = 'inline-flex';
+    } else {
+      badge.style.display = 'none';
+    }
+  });
+}
+
+// --- QUIET HOURS (DND) MODAL ---
+function initQuietHoursUI() {
+  const qh = FarmStorage.getQuietHours();
+  const el = document.getElementById('labelQuietHours');
+  if (el) {
+    el.textContent = qh.enabled ? `🟢 เปิดอยู่ (${qh.start} – ${qh.end})` : 'ปิดใช้งาน';
+  }
+}
+
+window.openQuietHoursModal = function() {
+  const qh = FarmStorage.getQuietHours();
+  const modal = document.getElementById('quietHoursModal');
+  if (!modal) return;
+  const sw = document.getElementById('qhEnabledSwitch');
+  const st = document.getElementById('qhStartInput');
+  const en = document.getElementById('qhEndInput');
+  const crit = document.getElementById('qhAllowCritical');
+  if (sw) sw.checked = Boolean(qh.enabled);
+  if (st) st.value = qh.start || '23:00';
+  if (en) en.value = qh.end || '07:00';
+  if (crit) crit.checked = qh.allowCritical !== false;
+  modal.style.display = 'flex';
+};
+
+window.closeQuietHoursModal = function() {
+  const modal = document.getElementById('quietHoursModal');
+  if (modal) modal.style.display = 'none';
+};
+
+window.handleSaveQuietHours = async function(e) {
+  e.preventDefault();
+  const updated = FarmStorage.setQuietHours({
+    enabled: Boolean(document.getElementById('qhEnabledSwitch')?.checked),
+    start: document.getElementById('qhStartInput')?.value || '23:00',
+    end: document.getElementById('qhEndInput')?.value || '07:00',
+    allowCritical: Boolean(document.getElementById('qhAllowCritical')?.checked)
+  });
+  initQuietHoursUI();
+  closeQuietHoursModal();
+  showPowerToast(updated.enabled ? `🌙 เปิดห้ามรบกวน ${updated.start}–${updated.end}` : '⚪ ปิดช่วงเวลาห้ามรบกวนแล้ว', 'success');
+  try {
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/quiet-hours`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated)
+    });
+  } catch (_) {}
+};
+
+// --- SETTINGS BACKUP & RESTORE (JSON) ---
+window.exportAppSettings = function() {
+  const data = FarmStorage.exportAll();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  triggerBlobDownload(blob, `smart-power-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  showPowerToast('📤 สำรองการตั้งค่าเป็นไฟล์ JSON เรียบร้อยแล้ว', 'success');
+};
+
+window.triggerImportSettings = function() {
+  const input = document.getElementById('importSettingsFile');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+};
+
+window.handleImportSettingsFile = async function(e) {
+  const file = e.target && e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || (!parsed.targets && !parsed.relayNames && !parsed.billing)) {
+      showPowerToast('⚠️ ไฟล์สำรองไม่ถูกต้อง', 'error');
+      return;
+    }
+    FarmStorage.importAll(parsed);
+    if (Array.isArray(parsed.schedules)) schedules = parsed.schedules;
+    initTheme();
+    initDeviceStates();
+    initThresholdLabels();
+    initBillingUI();
+    initSafetyUI();
+    initQuietHoursUI();
+    renderScheduleList();
+    updateAutoSummaryCard();
+    showPowerToast('✅ กู้คืนการตั้งค่าเรียบร้อยแล้ว', 'success');
+
+    const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
+    await fetch(`${base}/api/settings/backup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(parsed)
+    }).catch(() => {});
+  } catch (_) {
+    showPowerToast('⚠️ ไม่สามารถอ่านไฟล์ JSON ได้', 'error');
+  }
 };
 
 window.promptRenameRelay = async function(key) {
   const names = FarmStorage.getRelayNames();
   const current = names[key] || key;
-  const next = prompt(`ตั้งชื่อใหม่สำหรับ ${key.toUpperCase()}:`, current);
+  const next = window.AppUI
+    ? await AppUI.prompt({
+        title: `เปลี่ยนชื่อ ${key.toUpperCase()}`,
+        message: 'ตั้งชื่ออุปกรณ์เพื่อแสดงบนหน้าแรกและหน้าควบคุม',
+        defaultValue: current,
+        placeholder: 'เช่น แอร์ห้องนอน, ปั๊มน้ำ...',
+        confirmText: 'บันทึกชื่อ'
+      })
+    : null;
   if (!next || !next.trim()) return;
-  const updated = FarmStorage.setRelayNames({ [key]: next.trim() });
+  const cleanName = next.trim().slice(0, 32);
+  const updated = FarmStorage.setRelayNames({ [key]: cleanName });
   syncRelayUI(FarmStorage.getDevices(), updated);
-  showPowerToast(`✅ เปลี่ยนชื่อเป็น "${next.trim()}" แล้ว`, 'success');
+  showPowerToast(`✅ เปลี่ยนชื่อเป็น "${cleanName}" แล้ว`, 'success');
   try {
     const base = activeApiOrigin !== null ? activeApiOrigin : CLOUD_API_ORIGIN;
     await fetch(`${base}/api/control`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ relayNames: { [key]: next.trim() } })
+      body: JSON.stringify({ relayNames: { [key]: cleanName } })
     });
   } catch (_) {}
 };
@@ -2052,7 +2834,7 @@ window.handleSaveFirebaseUrl = function() {
   if (!input) return;
   const url = input.value.trim();
   if (url && !url.startsWith('https://')) {
-    alert('URL ของ Firebase ต้องขึ้นต้นด้วย https://');
+    showPowerToast('⚠️ URL ของ Firebase ต้องขึ้นต้นด้วย https://', 'error');
     return;
   }
   if (window.IoTFirebase) {

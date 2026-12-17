@@ -1092,3 +1092,623 @@
   margin-top: 8px;
   line-height: 1.45;
 }
+
+/* ============================================================
+   v8.0 PRODUCTION STANDARD UI COMPONENTS & RESPONSIVE LAYOUT
+   ============================================================ */
+
+/* --- Unified AppUI Modal / Dialog / Toast --- */
+.appui-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.appui-backdrop.open {
+  opacity: 1;
+}
+
+.appui-dialog {
+  width: 100%;
+  max-width: 390px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 22px;
+  padding: 20px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+  transform: translateY(10px) scale(0.97);
+  transition: transform 0.16s ease;
+}
+
+.appui-backdrop.open .appui-dialog {
+  transform: translateY(0) scale(1);
+}
+
+.appui-dialog-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-title);
+  margin-bottom: 8px;
+}
+
+.appui-dialog-msg {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-bottom: 16px;
+  white-space: pre-line;
+}
+
+.appui-dialog-input {
+  margin-bottom: 16px;
+}
+
+.appui-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.appui-btn {
+  flex: 1;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-input);
+  color: var(--text-title);
+  font-family: var(--font-base);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.14s ease, opacity 0.18s ease;
+}
+
+.appui-btn:active {
+  transform: scale(0.97);
+}
+
+.appui-btn-primary {
+  background: var(--primary-gradient);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.28);
+}
+
+.appui-btn-danger {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(239, 68, 68, 0.28);
+}
+
+.appui-toast {
+  position: fixed;
+  top: calc(max(var(--sat, 0px), 10px) + 8px);
+  left: 50%;
+  transform: translate(-50%, -18px);
+  opacity: 0;
+  z-index: 9600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 15px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  color: var(--text-title);
+  font-family: var(--font-base);
+  font-size: 0.85rem;
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.35);
+  max-width: min(92vw, 440px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.appui-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.appui-toast-success {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.appui-toast-error {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.appui-toast-warning {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.appui-toast-text {
+  line-height: 1.35;
+}
+
+.appui-toast-action {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: none;
+  background: var(--primary-gradient);
+  color: #ffffff;
+  font-family: var(--font-base);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* --- Network / Offline Top Banner --- */
+#appNetworkBanner,
+.net-banner {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: calc(max(var(--sat, 0px), 6px) + 4px) 14px 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+  z-index: 250;
+  flex-shrink: 0;
+}
+
+.net-banner.offline,
+#appNetworkBanner.offline {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.net-banner.reconnecting,
+#appNetworkBanner.reconnecting {
+  background: rgba(14, 165, 233, 0.16);
+  color: var(--primary);
+  border-bottom: 1px solid var(--primary-border);
+}
+
+/* --- Optional 4-Digit PIN Lock Overlay --- */
+#appPinLockScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9400;
+  background: var(--bg-app);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.pin-lock-card {
+  width: 100%;
+  max-width: 340px;
+  text-align: center;
+}
+
+.pin-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 22px 0;
+}
+
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--text-muted);
+  background: transparent;
+  transition: all 0.16s ease;
+}
+
+.pin-dot.filled {
+  background: var(--primary);
+  border-color: var(--primary);
+  transform: scale(1.12);
+}
+
+.pin-dot.error {
+  border-color: #ef4444;
+  background: #ef4444;
+}
+
+.pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.pin-key {
+  height: 58px;
+  border-radius: 16px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-card);
+  color: var(--text-title);
+  font-family: 'Outfit', var(--font-base);
+  font-size: 1.35rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s ease, background 0.16s ease;
+}
+
+.pin-key:active {
+  transform: scale(0.93);
+  background: var(--primary-bg);
+}
+
+/* --- Hero Freshness Bar & Billing Sub-row --- */
+.hero-freshness-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+#btnHomeRefresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--primary-border);
+  background: var(--primary-bg);
+  color: var(--primary);
+  font-family: var(--font-base);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+#btnHomeRefresh.spinning svg,
+#btnHomeRefresh.spinning .refresh-icon {
+  animation: spSpin 0.8s linear infinite;
+}
+
+@keyframes spSpin {
+  to { transform: rotate(360deg); }
+}
+
+#heroBillingSub {
+  margin-top: 8px;
+  font-size: 0.76rem;
+  color: rgba(224, 242, 254, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Quick Relay Pill Ellipsis & Pending State */
+.quick-relay-pill .quick-relay-name,
+[id^="quickNameRelay"] {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-relay-pill.pending {
+  opacity: 0.7;
+  pointer-events: none;
+  animation: spPulsePending 1s ease-in-out infinite;
+}
+
+@keyframes spPulsePending {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.92; }
+}
+
+/* --- Control Tab: Auto-Mode Summary & Relay Timer --- */
+#autoModeSummaryCard {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-top: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.relay-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.btn-relay-timer {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.btn-relay-timer:hover,
+.btn-relay-timer.active {
+  border-color: var(--primary-border);
+  background: var(--primary-bg);
+  color: var(--primary);
+}
+
+/* --- Weekday Pills & Timer Preset Chips --- */
+.weekday-pills {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+
+.weekday-pill {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-family: var(--font-base);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.weekday-pill.active {
+  background: var(--primary-gradient);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(14, 165, 233, 0.25);
+}
+
+.timer-presets,
+.weekday-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.timer-preset-chip,
+.weekday-preset-btn {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-input);
+  color: var(--text-body);
+  font-family: var(--font-base);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.timer-preset-chip.active,
+.weekday-preset-btn.active {
+  background: var(--primary-bg);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* --- Graph Tab: 3-Card KPI Strip, CSV Button & Crosshair --- */
+.graph-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.graph-kpi-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 14px;
+  padding: 11px 10px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.graph-kpi-label {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.graph-kpi-val {
+  font-family: 'Outfit', var(--font-base);
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-title);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btn-graph-csv {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--primary-border);
+  background: var(--primary-bg);
+  color: var(--primary);
+  font-family: var(--font-base);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chart-card svg {
+  touch-action: pan-y;
+}
+
+.chart-crosshair {
+  stroke: var(--text-muted);
+  stroke-width: 1.25;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+
+.chart-hover-dot {
+  fill: var(--bg-card);
+  stroke: var(--primary);
+  stroke-width: 2.5;
+  pointer-events: none;
+}
+
+.chart-hover-dot.power { stroke: #ef4444; }
+.chart-hover-dot.volt { stroke: #f59e0b; }
+.chart-hover-dot.curr { stroke: #38bdf8; }
+.chart-hover-dot.energy { stroke: #10b981; }
+
+/* --- Responsive Multi-Device Layout (Tablet & Desktop) --- */
+@media (min-width: 768px) {
+  .app-viewport {
+    max-width: 760px;
+  }
+
+  .pzem-grid-6 {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+
+  .control-list {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+
+  .charts-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+  }
+
+  .charts-grid-4 .chart-card {
+    margin-bottom: 0;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-viewport {
+    max-width: 1200px;
+    flex-direction: row;
+    border-left: 1px solid var(--border-card);
+    border-right: 1px solid var(--border-card);
+  }
+
+  .bottom-nav-wrap {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    width: 230px;
+    flex-shrink: 0;
+    border-top: none;
+    border-right: 1px solid var(--border-card);
+    box-shadow: none;
+    padding: 20px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    order: -1;
+  }
+
+  .sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 8px 14px;
+    border-bottom: 1px solid var(--border-card);
+    color: var(--text-title);
+    font-weight: 700;
+    font-size: 1rem;
+  }
+
+  .bottom-nav {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 0;
+  }
+
+  .nav-item {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 11px 14px;
+    border-radius: 12px;
+  }
+
+  .nav-item span {
+    font-size: 0.9rem;
+  }
+
+  .nav-item.active {
+    background: var(--primary-bg);
+  }
+
+  .app-body {
+    flex: 1;
+    padding-top: 20px;
+    padding-bottom: 32px;
+  }
+
+  .tab-panel {
+    padding: 0 26px 28px 26px;
+  }
+
+  .home-dashboard-grid {
+    display: grid;
+    grid-template-columns: minmax(340px, 1fr) minmax(380px, 1.2fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .charts-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+}
