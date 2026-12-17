@@ -1426,6 +1426,7 @@
   width: 100% !important;
   max-width: 100%;
   overflow: hidden;
+  color: var(--text-title);
 }
 
 .quick-relay-pill-name,
@@ -1437,10 +1438,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text-title);
 }
 
 .quick-relay-pill-state {
   flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.quick-relay-pill.on .quick-relay-pill-name,
+.quick-relay-pill.active .quick-relay-pill-name {
+  color: #ffffff;
+}
+
+.quick-relay-pill.on .quick-relay-pill-state,
+.quick-relay-pill.active .quick-relay-pill-state {
+  color: #34d399;
 }
 
 .quick-relay-pill.pending {
