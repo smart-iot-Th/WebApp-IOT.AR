@@ -500,10 +500,18 @@ document.addEventListener('DOMContentLoaded', () => {
     window.IoTFirebase.updateBadgeUI();
   }
 
-  // Allow tap-outside-to-close on all modal backdrops
+  // Allow tap-outside-to-close and Escape key dismissal on all modal backdrops
   document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) backdrop.style.display = 'none';
+    });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
+      if (backdrop.style.display && backdrop.style.display !== 'none') {
+        backdrop.style.display = 'none';
+      }
     });
   });
 
@@ -1347,12 +1355,28 @@ window.renderAllEsp32Charts = function(history, isOnline, telemetry = {}) {
     series: list.map(h => ({ time: h.time, val: h.current })),
     unit: 'A', currentVal: safeTelemetry.current, isOnline, badgeClass: 'curr', metricType: 'current', decimals: 3
   });
+  // Build monotonic cumulative Energy (kWh) series: skip brief energy === 0 dips when surrounding/previous energy > 0.1
+  const hasSignificantEnergy = list.some(h => Number(h.energy || 0) > 0.1);
+  let lastPositiveEnergy = 0;
+  const energySeries = [];
+  for (let i = 0; i < list.length; i++) {
+    const val = Number(list[i].energy || 0);
+    if (val === 0 && (lastPositiveEnergy > 0.1 || hasSignificantEnergy)) {
+      continue;
+    }
+    if (val > 0.1) lastPositiveEnergy = val;
+    energySeries.push({ time: list[i].time, val });
+  }
+  const safeEnergyLive = (Number(safeTelemetry.energy || 0) === 0 && lastPositiveEnergy > 0.1)
+    ? undefined
+    : safeTelemetry.energy;
+
   renderSingleSplineChart({
     areaId: 'pathEnergyArea', lineId: 'pathEnergyLine', pointsId: 'pointsEnergy',
     emptyOverlayId: 'emptyChartEnergy', badgeId: 'chartBadgeEnergy', axisId: 'axisEnergy',
     yLabelTopId: 'yLabelTopEnergy', yLabelMidId: 'yLabelMidEnergy', yLabelBotId: 'yLabelBotEnergy',
-    series: list.map(h => ({ time: h.time, val: h.energy })),
-    unit: 'kWh', currentVal: safeTelemetry.energy, isOnline, badgeClass: 'energy', metricType: 'energy', decimals: 3
+    series: energySeries,
+    unit: 'kWh', currentVal: safeEnergyLive, isOnline, badgeClass: 'energy', metricType: 'energy', decimals: 3
   });
   updateGraphKpis(list, safeTelemetry, isOnline);
 };
